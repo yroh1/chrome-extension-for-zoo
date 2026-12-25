@@ -13,7 +13,7 @@ function inline(s) {
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
   // ①–⑫ refer to circles Claude drew on the page: make them clickable.
-  s = s.replace(/[\u2460-\u246B]/g, (c) => `<a href="#" class="circle-ref" data-n="${c.charCodeAt(0) - 0x245f}" title="Show on the page">${c}</a>`);
+  s = s.replace(/[\u2460-\u246B]/g, (c) => `<a href="#" class="circle-ref" data-n="${c.charCodeAt(0) - 0x245f}" title="Show circle ${c.charCodeAt(0) - 0x245f} on the page">${c.charCodeAt(0) - 0x245f}</a>`);
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
 }
 

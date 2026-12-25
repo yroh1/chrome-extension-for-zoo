@@ -75,8 +75,17 @@ function drawHighlights(items) {
       font: 600 12px/1.3 system-ui, sans-serif; padding: 3px 9px 3px 3px; border-radius: 999px; box-shadow: 0 3px 10px rgb(0 0 0 / .25); }
     .tag b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 50%; background: #fff; color: #e11d48; font-size: 11px; }
     .tag span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .clear { position: fixed; right: 14px; bottom: 14px; pointer-events: auto; cursor: pointer; border: 0; border-radius: 999px;
-      background: #1f1e1c; color: #fff; font: 12px system-ui, sans-serif; padding: 6px 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .3); }
+    .bar { position: fixed; right: 14px; bottom: 14px; display: flex; gap: 6px; align-items: center; pointer-events: auto;
+      background: #1f1e1c; padding: 5px; border-radius: 999px; box-shadow: 0 4px 14px rgb(0 0 0 / .3); }
+    .bar button { cursor: pointer; border: 0; font: 600 12px/1 system-ui, sans-serif; }
+    .num { position: relative; width: 26px; height: 26px; border-radius: 50%; background: #e11d48; color: #fff; }
+    .num:hover { box-shadow: 0 0 0 3px rgb(225 29 72 / .45); }
+    .num.missing { background: #6b6a66; cursor: default; }
+    .num i { position: absolute; top: -5px; right: -5px; font: 700 10px/14px system-ui, sans-serif; font-style: normal; width: 14px; height: 14px;
+      border-radius: 50%; background: #fff; color: #e11d48; display: none; }
+    .num.up i, .num.down i { display: block; }
+    .clear { background: transparent; color: #fff; padding: 6px 8px 6px 4px; }
+    .clear:hover { text-decoration: underline; }
     @keyframes pop { from { transform: scale(1.6); opacity: 0; } }
     @keyframes pulse { 50% { box-shadow: 0 0 0 9px rgb(225 29 72 / .12); } }
   </style>`;
@@ -104,18 +113,41 @@ function drawHighlights(items) {
     report.push(`${n}. circled <${el.localName}>${t ? ` "${t}"` : ""}${visible(el) ? "" : " (element is hidden, so the circle isn't visible)"}`);
   });
 
+  // Bottom-right bar: one button per circle (jump to it), then "Clear highlights".
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  for (const m of marks) {
+    const b = document.createElement("button");
+    b.className = "num";
+    b.textContent = m.n;
+    b.append(document.createElement("i"));
+    b.title = `Go to circle ${m.n}` + (items[m.n - 1]?.label ? `: ${items[m.n - 1].label}` : "");
+    b.onclick = () => focus(m.n);
+    m.btn = b;
+    bar.append(b);
+  }
   const clearBtn = document.createElement("button");
   clearBtn.className = "clear";
   clearBtn.textContent = "Clear highlights ✕";
-  shadow.append(clearBtn);
+  bar.append(clearBtn);
+  shadow.append(bar);
   document.documentElement.append(root);
 
   let raf = 0;
   function place() {
-    for (const { el, ring, tag } of marks) {
+    for (const { el, ring, tag, btn } of marks) {
       const r = el.getBoundingClientRect();
-      const show = r.width > 0 && r.height > 0 && el.isConnected;
+      const exists = r.width > 0 && r.height > 0 && el.isConnected;
+      // Off screen: hide the ring (don't pin it to the edge) and show an arrow on its button.
+      const above = exists && r.bottom < 0, below = exists && r.top > innerHeight;
+      const show = exists && !above && !below && r.right > 0 && r.left < innerWidth;
       ring.style.opacity = tag.style.opacity = show ? "1" : "0";
+      if (btn) {
+        btn.classList.toggle("missing", !exists);
+        btn.classList.toggle("up", above);
+        btn.classList.toggle("down", below);
+        btn.querySelector("i").textContent = above ? "↑" : below ? "↓" : "";
+      }
       if (!show) continue;
       const padX = Math.min(40, r.width * 0.18) + 10;
       const padY = Math.min(30, r.height * 0.3) + 8;
@@ -135,7 +167,7 @@ function drawHighlights(items) {
   clearBtn.onclick = clear;
   const focus = (n) => {
     const m = marks.find((x) => x.n === n);
-    if (!m) return false;
+    if (!m || !m.el.isConnected) return false;
     m.el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
     for (const node of [m.ring, m.tag]) {
       node.style.animation = "none";

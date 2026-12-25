@@ -174,7 +174,9 @@ dialog small.block { margin: -8px 0 12px; }
 .presets { font-size: 12px; color: var(--muted); margin: -4px 0 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
 
 /* ①②③ links to Claude's circles on the page */
-.circle-ref { color: #fff !important; background: #e11d48; border-radius: 999px; padding: 0 5px; text-decoration: none; font-weight: 600; margin: 0 1px; }
+.circle-ref { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; vertical-align: 1px;
+  color: #fff !important; background: #e11d48; border-radius: 999px; text-decoration: none; font: 700 11px/1 system-ui, sans-serif; margin: 0 2px;
+  box-shadow: 0 1px 3px rgb(225 29 72 / .4); }
 .circle-ref:hover { filter: brightness(1.1); text-decoration: none !important; box-shadow: 0 0 0 3px rgb(225 29 72 / .25); }
 .circle-ref.missing { background: var(--muted); }
 

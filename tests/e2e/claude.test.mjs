@@ -231,6 +231,23 @@ check("read_knowledge full doc, nav stripped", JSON.stringify(results.find((r) =
 await site.bringToFront();
 check("circle drawn on page", await site.evaluate(() => !!document.getElementById("__bc_highlight_root")));
 await site.screenshot({ path: path.join(OUT, "highlighted.png") });
+// Circle buttons + scrolling: the ring hides when its element is off screen.
+const ui = () => site.evaluate(() => {
+  const sh = document.getElementById("__bc_highlight_root")?.shadowRoot;
+  const btn = sh?.querySelector(".num");
+  return { buttons: sh ? [...sh.querySelectorAll(".num")].map((b) => b.firstChild.textContent) : [], arrow: btn?.querySelector("i").textContent, ring: sh?.querySelector(".ring").style.opacity, y: scrollY };
+});
+check("circle buttons in the bar", JSON.stringify((await ui()).buttons) === '["1"]');
+await site.evaluate(() => { document.body.style.minHeight = "4000px"; window.scrollTo(0, 3000); });
+await site.waitForTimeout(300);
+const off = await ui();
+check("scrolled away: ring hidden, button shows ↑", off.ring === "0" && off.arrow === "↑");
+await site.evaluate(() => document.getElementById("__bc_highlight_root").shadowRoot.querySelector(".num").click());
+await site.waitForFunction(() => scrollY === 0, null, { timeout: 5000 }).catch(() => {});
+await site.waitForTimeout(300);
+const back = await ui();
+check("button jumps back to the circle", back.y < 1000 && back.ring === "1" && back.arrow === "");
+await site.screenshot({ path: path.join(OUT, "circle-bar.png") });
 const h = bodies.at(-1).headers;
 check("bearer auth + extra header", h.authorization === "Bearer sk-ant-test" && h["x-team"] === "qa" && !h["x-api-key"]);
 check("gateway mode: no beta header/fallbacks/cache_control", !h["anthropic-beta"] && bodies.every((b) => !b.body.fallbacks && !b.body.betas && !b.body.cache_control && !b.body.tools.some((t) => "eager_input_streaming" in t)));
