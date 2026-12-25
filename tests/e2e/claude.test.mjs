@@ -218,7 +218,7 @@ check("'..' escape blocked", results[3].is_error === true && JSON.stringify(resu
 check("history replayed assistant tool_use", second.messages.at(-2).role === "assistant" && second.messages.at(-2).content.some((b) => b.type === "tool_use"));
 
 // get_network_request detail incl. response body, via a direct second question is overkill; spot-check redaction setting default.
-check("Chanel persona in system", bodies[0].body.system.includes("Chanel Oberlin") && !bodies[0].body.system.includes("Sincerely") === false && !bodies[0].body.system.includes("Extra character notes") && bodies[0].body.system.includes("Persona rules"));
+check("Chanel persona in system", bodies[0].body.system.includes("Chanel Oberlin") && !bodies[0].body.system.includes("Sincerely") && !bodies[0].body.system.includes("watch your back") && bodies[0].body.system.includes("swears freely") && !bodies[0].body.system.includes("Extra character notes") && bodies[0].body.system.includes("Persona rules"));
 check("same system on tool turn", bodies[1].body.system === bodies[0].body.system);
 const markText = bodies[0].body.messages[0].content.find((b) => b.type === "text" && b.text.includes("Mark 1"));
 check("mark text sent", !!markText && markText.text.includes("#buy") && markText.text.includes('"Buy"'));
