@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Browser Copilot",
+  "version": "1.0.0",
+  "description": "Ask Claude about the page you're on, its DevTools (console + network), and files you attach.",
+  "permissions": ["sidePanel", "storage", "unlimitedStorage", "tabs", "activeTab", "scripting", "debugger"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "action": { "default_title": "Open Browser Copilot" },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" } }
+  },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

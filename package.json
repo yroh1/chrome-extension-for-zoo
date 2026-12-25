@@ -1,0 +1,23 @@
+{
+  "name": "browser-copilot",
+  "version": "1.0.0",
+  "description": "Chrome side-panel assistant: ask Claude about the page, its DevTools data, attached files and a linked folder",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "zip": "npm run build && cd dist && zip -qr ../browser-copilot.zip .",
+    "test": "node tests/e2e/claude.test.mjs && node tests/e2e/openai.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "type": "module"
+}

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Browser Copilot</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header>
+      <img id="personaIcon" class="persona-icon" alt="" hidden />
+      <div class="tab-info" id="tabInfo" title="">
+        <img id="tabIcon" alt="" />
+        <span id="tabTitle">—</span>
+      </div>
+      <button class="icon" id="newChat" title="New chat">＋</button>
+      <button class="icon" id="openSettings" title="Settings">⚙</button>
+    </header>
+
+    <section class="context" aria-label="What Claude can see">
+      <label class="chip toggle" title="Send the page's visible text and your selection">
+        <input type="checkbox" id="usePage" checked /> Page
+      </label>
+      <label class="chip toggle" title="Capture Console and Network for this tab (like F12 DevTools)">
+        <input type="checkbox" id="useDevtools" /> DevTools <span id="devStats" class="stats"></span>
+      </label>
+      <label class="chip toggle" title="Send a screenshot of the visible part of the tab">
+        <input type="checkbox" id="useShot" /> Screenshot
+      </label>
+      <span class="chip folder" id="folderChip">
+        <button id="folderBtn" title="Link a local folder Claude can list and read">📁 Link folder</button>
+        <button id="folderUnlink" class="mini" title="Unlink folder" hidden>✕</button>
+      </span>
+      <button class="chip kbtn" id="knowledgeBtn" title="Doc URLs Claude can search and read">📚 Knowledge</button>
+    </section>
+    <div class="devbar" id="devBar" hidden>
+      <span id="devNote">Capturing console + network for this tab.</span>
+      <label class="sendall" title="Off: only a short DevTools headline is sent and the AI fetches details when your question needs them (saves tokens). On: the full console and network data goes with every message."><input type="checkbox" id="sendAll" /> Send all</label>
+      <button id="devReload" class="link">Reload page to capture from start</button>
+      <button id="devClear" class="link">Clear</button>
+    </div>
+
+    <main id="messages">
+      <div class="empty" id="empty">
+        <img id="emptyIcon" class="empty-icon" alt="" hidden />
+        <h2 id="emptyTitle">Ask about this page</h2>
+        <p>Claude sees the page text, and with <b>DevTools</b> on, its console logs and network traffic. Attach .md, .docx, .pptx, .pdf or images, or link a local folder. Use ✏️ to circle things on the page you mean.</p>
+        <div class="suggestions">
+          <button>Summarize this page</button>
+          <button>Why are there errors in the console?</button>
+          <button>Which network requests failed and why?</button>
+          <button>Compare this page with my attached doc</button>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="attachments" id="attachments"></div>
+      <div class="session-usage" id="sessionUsage" hidden></div>
+      <div class="composer">
+        <button class="icon" id="attachBtn" title="Attach files">📎</button>
+        <button class="icon" id="markBtn" title="Circle things on the page to point at them">✏️</button>
+        <input type="file" id="fileInput" multiple hidden
+          accept=".md,.markdown,.txt,.csv,.tsv,.json,.jsonl,.xml,.html,.htm,.log,.har,.docx,.pptx,.pdf,.png,.jpg,.jpeg,.gif,.webp,.js,.ts,.tsx,.jsx,.py,.css,.yaml,.yml,.sql" />
+        <textarea id="input" rows="1" placeholder="Ask anything… (Enter to send, Shift+Enter for newline)"></textarea>
+        <button id="send" class="primary" title="Send">➤</button>
+      </div>
+    </footer>
+
+    <div class="drop" id="drop" hidden>Drop files to attach</div>
+
+    <dialog id="knowledge">
+      <h3>📚 Knowledge library</h3>
+      <p class="hint">Add docs Claude should know: product docs, API references, wikis, READMEs, specs. Each page is read once and kept in your browser; Claude searches it when your question needs it. Pages you're logged in to work too.</p>
+      <form id="kForm" class="kform">
+        <input type="text" id="kUrl" placeholder="https://docs.example.com/guide" autocomplete="off" />
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <button class="link" id="kAddTab">+ Add the current tab</button>
+      <ul id="kList" class="klist"></ul>
+      <div class="actions"><button class="link" id="kRefreshAll">Refresh all</button><button class="primary" id="kClose">Done</button></div>
+    </dialog>
+
+    <dialog id="settings">
+      <form method="dialog">
+        <h3>Settings</h3>
+        <label>Provider
+          <select id="provider">
+            <option value="anthropic">Claude (Anthropic API or Claude gateway)</option>
+            <option value="openai">OpenAI-compatible (OpenAI, Ollama, LM Studio, vLLM, Qwen…)</option>
+          </select>
+        </label>
+        <div id="oaBox" hidden>
+          <div class="presets">Presets:
+            <button type="button" class="link" data-preset="openai">OpenAI</button>
+            <button type="button" class="link" data-preset="ollama-proxy">Ollama via proxy</button>
+            <button type="button" class="link" data-preset="ollama">Ollama direct</button>
+            <button type="button" class="link" data-preset="lmstudio">LM Studio</button>
+            <button type="button" class="link" data-preset="vllm">vLLM</button>
+          </div>
+          <label>Base URL
+            <input type="text" id="oaBaseURL" placeholder="http://127.0.0.1:11435/v1" />
+            <small>Usually ends in /v1. For Ollama, run the included local proxy (README) or allow extensions in Ollama.</small>
+          </label>
+          <label>API key <span class="opt">(blank for local servers)</span>
+            <input type="password" id="oaKey" placeholder="sk-…" autocomplete="off" />
+          </label>
+          <label>Model
+            <input type="text" id="oaModel" list="oaModels" placeholder="e.g. qwen3:32b or gpt-…" />
+            <datalist id="oaModels"></datalist>
+            <small><button type="button" class="link" id="oaListModels">Load models from server</button> <span id="oaModelsNote"></span></small>
+          </label>
+          <label>Context window (tokens)
+            <input type="text" id="oaContextTokens" inputmode="numeric" placeholder="32000" />
+            <small>The model's limit. Long pages, DevTools data and old turns are trimmed to fit.</small>
+          </label>
+          <label class="row"><input type="checkbox" id="oaVision" /> This model can see images (screenshots, ✏️ marks)</label>
+        </div>
+        <div id="anthropicBox">
+        <label>Anthropic API key
+          <input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off" />
+          <small>Stored only in this browser (chrome.storage.local). Get one at console.anthropic.com.</small>
+        </label>
+        <label>Model
+          <input type="text" id="model" list="models" />
+          <datalist id="models">
+            <option value="claude-opus-5-5"></option>
+            <option value="claude-sonnet-5-5"></option>
+            <option value="claude-haiku-5-5"></option>
+            <option value="claude-fable-5-2"></option>
+          </datalist>
+        </label>
+        <label>Effort
+          <select id="effort">
+            <option value="low">low (fastest)</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="xhigh">xhigh</option>
+            <option value="max">max (slowest)</option>
+          </select>
+        </label>
+        </div>
+        <label>Personality
+          <select id="personality"></select>
+          <small>Changes tone only; answers stay accurate. Applies from your next message (best on a new chat).</small>
+        </label>
+        <div id="customBox" hidden>
+          <label>Assistant name
+            <input type="text" id="customName" placeholder="e.g. Chanel" />
+          </label>
+          <label>Custom personality
+            <textarea id="customPersonality" rows="5" placeholder="Personality: You speak like … Tone: … Speech habits: … Attitude to problems: …"></textarea>
+          </label>
+        </div>
+        <label>DevTools capture
+          <select id="captureMode">
+            <option value="full">Full DevTools (default): everything, Chrome shows a "debugging" bar</option>
+            <option value="light">Light: no browser bar (console + fetch/XHR only)</option>
+          </select>
+          <small>Light records from inside the page. Full uses Chrome's debugger: all requests with real headers, cookies and browser errors like CORS, but Chrome always shows its bar while it's on.</small>
+        </label>
+        <label class="row"><input type="checkbox" id="redact" /> Redact Authorization / Cookie headers before sending</label>
+        <details id="anthropicAdvanced">
+          <summary>Advanced · gateways &amp; air-gapped networks</summary>
+          <label>API base URL
+            <input type="text" id="baseURL" placeholder="https://api.anthropic.com" />
+            <small>Point this at your internal Claude gateway or proxy. The extension calls nothing else.</small>
+          </label>
+          <label>Key is sent as
+            <select id="authMode">
+              <option value="x-api-key">x-api-key header (Anthropic API)</option>
+              <option value="bearer">Authorization: Bearer (most gateways)</option>
+            </select>
+          </label>
+          <label class="row"><input type="checkbox" id="gatewayMode" /> Gateway compatibility mode</label>
+          <small class="block">Sends only the plain Messages API: no beta headers, refusal fallbacks or prompt caching. Turn on if your gateway rejects requests.</small>
+        </details>
+        <details>
+          <summary>Extra request headers</summary>
+          <label>One per line, Name: value
+            <textarea id="extraHeaders" rows="2" placeholder="X-Team: platform"></textarea>
+          </label>
+        </details>
+        <div class="testrow"><button type="button" class="link" id="testConn">Test connection</button> <span id="testResult" class="test"></span></div>
+        <div class="actions">
+          <button value="cancel" class="link">Cancel</button>
+          <button value="save" id="saveSettings" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
