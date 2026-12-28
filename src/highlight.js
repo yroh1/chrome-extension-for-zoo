@@ -2,9 +2,14 @@
 // the elements as the page scrolls, until the user clears them or Claude draws new ones.
 
 const lastDrawn = new Map(); // tabId -> items, so a circle can be redrawn after "Clear"
+let arrowCount = 1; // "rage arrows" that fly at a circle when you jump to it (0 = off)
+
+export function setArrowCount(n) {
+  arrowCount = Math.max(0, Math.min(8, Number(n) || 0));
+}
 
 export async function highlight(tabId, items) {
-  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: drawHighlights, args: [items] });
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: drawHighlights, args: [items, { arrows: arrowCount }] });
   lastDrawn.set(tabId, items);
   return result;
 }
@@ -13,7 +18,7 @@ export async function highlight(tabId, items) {
 export async function focusCircle(tabId, n) {
   await chrome.tabs.update(tabId, { active: true }).catch(() => {});
   const focus = async () => {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: (i) => window.__bcHighlights?.focus(i) ?? null, args: [n] });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: (i, a) => window.__bcHighlights?.focus(i, a) ?? null, args: [n, arrowCount] });
     return result;
   };
   let ok = await focus();
@@ -29,7 +34,7 @@ export async function clearHighlights(tabId) {
 }
 
 // ---- Runs inside the page. Must be self-contained. ----
-function drawHighlights(items) {
+function drawHighlights(items, opts = {}) {
   window.__bcHighlights?.clear();
 
   const visible = (el) => {
@@ -86,6 +91,9 @@ function drawHighlights(items) {
     .num.up i, .num.down i { display: block; }
     .clear { background: transparent; color: #fff; padding: 6px 8px 6px 4px; }
     .clear:hover { text-decoration: underline; }
+    .arrows { position: fixed; width: 0; height: 0; }
+    .arrow { position: absolute; left: 0; top: 0; width: 120px; height: 44px; margin: -22px 0 0 -120px; transform-origin: 100% 50%;
+      filter: drop-shadow(0 4px 6px rgb(0 0 0 / .35)); opacity: 0; }
     @keyframes pop { from { transform: scale(1.6); opacity: 0; } }
     @keyframes pulse { 50% { box-shadow: 0 0 0 9px rgb(225 29 72 / .12); } }
   </style>`;
@@ -124,6 +132,7 @@ function drawHighlights(items) {
     b.title = `Go to circle ${m.n}` + (items[m.n - 1]?.label ? `: ${items[m.n - 1].label}` : "");
     b.onclick = () => focus(m.n);
     m.btn = b;
+    m.arrowLayer = null;
     bar.append(b);
   }
   const clearBtn = document.createElement("button");
@@ -133,8 +142,54 @@ function drawHighlights(items) {
   shadow.append(bar);
   document.documentElement.append(root);
 
+  // Rage arrows: big red arrows that fly in from off screen and slam into circle n.
+  const ARROW_SVG = `<svg viewBox="0 0 120 44" width="120" height="44"><path d="M2 16 H78 V3 L118 22 L78 41 V28 H2 Z" fill="#e11d48" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>`;
+  function fireArrows(m, count) {
+    m.arrowLayer?.remove();
+    if (!count) return;
+    const layer = document.createElement("div");
+    layer.className = "arrows";
+    shadow.append(layer);
+    m.arrowLayer = layer;
+    const r = m.ring.getBoundingClientRect();
+    const rx = Math.max(r.width / 2, 20), ry = Math.max(r.height / 2, 20);
+    const base = -135 + (Math.random() * 30 - 15); // first arrow from the upper left
+    for (let i = 0; i < count; i++) {
+      const deg = base + (360 / count) * i + (count > 1 ? Math.random() * 16 - 8 : 0);
+      // Arrows point at the centre from angle deg; stop at the ellipse's edge.
+      const phi = ((deg + 180) * Math.PI) / 180;
+      const edge = (rx * ry) / Math.sqrt((ry * Math.cos(phi)) ** 2 + (rx * Math.sin(phi)) ** 2) + 4;
+      const a = document.createElement("div");
+      a.className = "arrow";
+      a.innerHTML = ARROW_SVG;
+      layer.append(a);
+      const at = (d) => `rotate(${deg + 180}deg) translateX(${-d}px)`;
+      a.animate(
+        [
+          { transform: at(edge + 900), opacity: 1 },
+          { transform: at(edge - 10), opacity: 1, offset: 0.62 },
+          { transform: at(edge + 14), opacity: 1, offset: 0.8 },
+          { transform: at(edge), opacity: 1 },
+        ],
+        { duration: 620, delay: i * 90, easing: "cubic-bezier(.25,.8,.35,1)", fill: "forwards" },
+      ).finished.then(
+        () => a.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, delay: 1300, fill: "forwards" }).finished.then(() => a.remove(), () => {}),
+        () => {},
+      );
+    }
+    // With 3+ arrows, the circle flinches.
+    if (count >= 3) m.ring.animate([{ translate: "0 0" }, { translate: "-5px 2px" }, { translate: "5px -2px" }, { translate: "-3px 0" }, { translate: "0 0" }], { duration: 320, delay: 560 });
+    setTimeout(() => layer.isConnected && !layer.children.length && layer.remove(), 4000);
+  }
+
   let raf = 0;
   function place() {
+    for (const m of marks) {
+      if (m.arrowLayer?.isConnected) {
+        const rr = m.ring.getBoundingClientRect();
+        Object.assign(m.arrowLayer.style, { left: `${rr.left + rr.width / 2}px`, top: `${rr.top + rr.height / 2}px` });
+      }
+    }
     for (const { el, ring, tag, btn } of marks) {
       const r = el.getBoundingClientRect();
       const exists = r.width > 0 && r.height > 0 && el.isConnected;
@@ -165,7 +220,7 @@ function drawHighlights(items) {
     delete window.__bcHighlights;
   };
   clearBtn.onclick = clear;
-  const focus = (n) => {
+  const focus = (n, arrows = opts.arrows ?? 0) => {
     const m = marks.find((x) => x.n === n);
     if (!m || !m.el.isConnected) return false;
     m.el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
@@ -174,6 +229,8 @@ function drawHighlights(items) {
       void node.offsetWidth; // restart the pop + pulse
       node.style.animation = "";
     }
+    // Fire once the smooth scroll has (mostly) settled, so the arrows find the circle.
+    setTimeout(() => fireArrows(m, arrows), 350);
     return true;
   };
   window.__bcHighlights = { clear, focus };

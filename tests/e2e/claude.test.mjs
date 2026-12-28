@@ -147,7 +147,7 @@ check("Chanel icon in header + empty screen", iconOn.header && iconOn.empty);
 await panel.setViewportSize({ width: 420, height: 640 });
 await panel.screenshot({ path: path.join(OUT, "chanel-empty.png") });
 const MODE = process.env.CAPTURE ?? "full";
-await panel.waitForFunction(async () => !!(await chrome.storage.local.get("settings")).settings?.apiKey, null, { timeout: 5000 });
+for (let i = 0; i < 50 && !(await panel.evaluate(async () => !!(await chrome.storage.local.get("settings")).settings?.apiKey)); i++) await panel.waitForTimeout(100);
 const storedMode = await panel.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.captureMode); console.log("stored captureMode:", storedMode);
 check("full DevTools capture is the default", storedMode === "full");
 if (MODE === "light") {

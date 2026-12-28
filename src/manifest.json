@@ -3,7 +3,7 @@
   "name": "Browser Copilot",
   "version": "1.0.0",
   "description": "Ask Claude about the page you're on, its DevTools (console + network), and files you attach.",
-  "permissions": ["sidePanel", "storage", "unlimitedStorage", "tabs", "activeTab", "scripting", "debugger"],
+  "permissions": ["sidePanel", "storage", "unlimitedStorage", "tabs", "activeTab", "scripting", "debugger", "contextMenus"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "sidepanel.html" },

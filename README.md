@@ -21,6 +21,11 @@ A Chrome extension: a side panel where you ask Claude about **the page you're on
 | **📎 / drag & drop / paste** | Attach files to your next message |
 | **📚 Knowledge** | Your doc library: add URLs (docs, API references, wikis, READMEs, specs, PDFs) or the current tab. Each page is read once and kept in your browser; ↻ re-reads it. Claude searches it when a question needs it and says which doc an answer came from. |
 | **Claude circles things for you** | When an answer refers to something on the page ("click Save", "this field is the problem"), Claude circles it with a numbered red ring and label, scrolls to it, and refers to it as ① ② ③. Those numbers are links: click one to jump to that circle (it's redrawn if you cleared it). On the page, a bar in the bottom-right corner has a numbered button per circle: click one to scroll to it (a small ↑ or ↓ on the button means that circle is off screen), and **Clear highlights ✕** removes them all. Circles hide while their element is scrolled out of view. |
+| **🖱 Actions** | Off by default. Turn it on and ask "fill in the form" or "open the Billing tab": the AI can click, type, choose dropdown options, press keys and scroll on the current tab. **You approve every action** on a card in the chat (the target gets a dashed blue outline on the page while you decide): **Allow**, **Allow all for this answer**, or **Deny**. Submitting forms, password fields, links to other sites and anything that looks like pay/delete/send are **always** asked, even after "Allow all". After each action it reports what changed (navigation, new requests, new errors), and it never acts on instructions written inside a web page. |
+| **Rage arrows** | When you jump to a circle (① in the chat or a numbered button on the page), big red arrows fly in and slam into it. ⚙ Settings → **Rage arrows**: 0 (off) to 8. |
+| **Right-click → Ask Copilot** | Right-click selected text, an image, a link or the page and choose **Ask Copilot about…**: the panel opens with it attached. |
+| **Slash commands** | Type `/` in the message box: `/why` (why is this broken), `/summarize`, `/curl` (request as cURL + fetch), `/a11y` (accessibility check), `/explain`, `/selector`. Add your own in ⚙ Settings, one per line: `/name: prompt`. |
+| **Error badge** | With DevTools on, the toolbar icon shows a red count of new console errors and failed requests since your last question. |
 | **Token usage** | Under each answer: tokens in (and how many came from cache) and out, across all of that answer's steps. Above the message box: the total for the current chat. |
 | **✏️ Circle** | Draw on the page to point at things. Circle an area or click a single element; marks are numbered. Press **Done** (or Enter) and your next message carries a screenshot with the marks plus each marked element's text, selector, styles and HTML, so "why is this button grey?" is unambiguous. Esc cancels, Ctrl+Z undoes. |
 
@@ -85,6 +90,7 @@ src/
   manifest.json   MV3; permissions: sidePanel, debugger, scripting, tabs, storage
   background.js   opens the side panel on icon click
   sidepanel.*     the chat UI + controller (all logic runs in the panel page)
+  actions.js      page actions (click/type/select/key/scroll) with per-action approval and risk checks
   devtools.js     DevTools capture: light (in-page) or full (chrome.debugger: Network, Runtime, Log)
   capture-main.js light capture script, runs inside pages from document_start
   page.js         page text / selection / DOM queries via chrome.scripting, screenshots
@@ -124,3 +130,5 @@ End-to-end tests load the built extension in headless Chromium (Playwright) agai
 npm run build
 npm test
 ```
+
+`npm test` runs three suites: the Claude flow, OpenAI-compatible models through the local proxy, and the newer features (actions, rage arrows, slash commands, right-click, badge).

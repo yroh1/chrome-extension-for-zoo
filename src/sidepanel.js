@@ -5,14 +5,14 @@ import { askOpenAI, ProviderError, testOpenAI } from "./openai.js";
 import { fileToBlock } from "./files.js";
 import { renderMarkdown } from "./markdown.js";
 import { circleOnPage } from "./mark.js";
-import { focusCircle } from "./highlight.js";
+import { focusCircle, setArrowCount } from "./highlight.js";
 import * as knowledge from "./knowledge.js";
 import { PERSONALITIES, resolvePersonality } from "./personalities.js";
 import { activeTab, canInspect, pageSnapshot, screenshot, snapshotText } from "./page.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", effort: "medium", redact: true, baseURL: "", personality: "default", customName: "", customPersonality: "", gatewayMode: false, authMode: "x-api-key", extraHeaders: "",
-  captureMode: "full", provider: "anthropic", oaBaseURL: "http://127.0.0.1:11435/v1", oaKey: "", oaModel: "", oaContextTokens: 32000, oaVision: false };
+  captureMode: "full", rageArrows: 1, customCommands: "", provider: "anthropic", oaBaseURL: "http://127.0.0.1:11435/v1", oaKey: "", oaModel: "", oaContextTokens: 32000, oaVision: false };
 
 const friendlyError = (e) => (e instanceof ProviderError ? e.message : e?.name === "AbortError" ? "Stopped." : claudeError(e));
 const isConfigured = (s) => (s.provider === "openai" ? !!(s.oaBaseURL && s.oaModel) : !!(s.apiKey || s.baseURL));
@@ -50,14 +50,18 @@ async function loadSettings() {
   $("useShot").checked = t.shot ?? false;
   $("useDevtools").checked = t.devtools ?? false;
   $("sendAll").checked = t.sendAll ?? false;
+  $("useActions").checked = t.actions ?? false;
+  setArrowCount(settings.rageArrows);
 }
 function saveToggles() {
-  chrome.storage.local.set({ toggles: { page: $("usePage").checked, shot: $("useShot").checked, devtools: $("useDevtools").checked, sendAll: $("sendAll").checked } });
+  chrome.storage.local.set({ toggles: { page: $("usePage").checked, shot: $("useShot").checked, devtools: $("useDevtools").checked, sendAll: $("sendAll").checked, actions: $("useActions").checked } });
 }
 function openSettings() {
   $("apiKey").value = settings.apiKey;
   $("model").value = settings.model;
   $("effort").value = settings.effort;
+  $("rageArrows").value = String(settings.rageArrows);
+  $("customCommands").value = settings.customCommands;
   $("redact").checked = settings.redact;
   $("baseURL").value = settings.baseURL;
   $("personality").value = settings.personality;
@@ -90,9 +94,12 @@ $("settings").addEventListener("close", async () => {
     customName: $("customName").value,
     customPersonality: $("customPersonality").value,
     captureMode: $("captureMode").value,
+    rageArrows: Number($("rageArrows").value),
+    customCommands: $("customCommands").value,
     ...connectionForm(),
   };
   await chrome.storage.local.set({ settings });
+  setArrowCount(settings.rageArrows);
   if (devtools.getMode() !== settings.captureMode) {
     await devtools.setMode(settings.captureMode);
     await refreshTab();
@@ -219,6 +226,7 @@ async function renderDevStats() {
     return;
   }
   const s = await devtools.stats(tabId);
+  updateBadge(tabId, s);
   el.textContent = `· ${s.requests} req${s.errors ? ` · ${s.errors} err` : ""}`;
   el.classList.toggle("bad", s.errors > 0);
   const light = devtools.getMode() === "light";
@@ -229,10 +237,33 @@ async function renderDevStats() {
       : "Full capture: every request + browser errors (Chrome shows a debugging bar).";
 }
 
+// Toolbar badge: errors and failed requests that appeared since your last question.
+const seenErrors = new Map(); // tabId -> error count at your last message
+async function updateBadge(tabId, s) {
+  s ??= await devtools.stats(tabId).catch(() => null);
+  const fresh = s && $("useDevtools").checked ? s.errors - (seenErrors.get(tabId) ?? 0) : 0;
+  chrome.action.setBadgeText({ tabId, text: fresh > 0 ? (fresh > 99 ? "99+" : String(fresh)) : "" }).catch(() => {});
+  if (fresh > 0) {
+    chrome.action.setBadgeBackgroundColor({ tabId, color: "#e11d48" }).catch(() => {});
+    chrome.action.setBadgeTextColor?.({ tabId, color: "#ffffff" })?.catch?.(() => {});
+    chrome.action.setTitle({ tabId, title: `${fresh} new error${fresh === 1 ? "" : "s"} on this page · Browser Copilot` }).catch(() => {});
+  }
+}
+async function markErrorsSeen(tabId) {
+  const s = await devtools.stats(tabId).catch(() => null);
+  seenErrors.set(tabId, s?.errors ?? 0);
+  chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+  chrome.action.setTitle({ tabId, title: document.title }).catch(() => {});
+}
+
 $("useDevtools").addEventListener("change", async () => {
   saveToggles();
   if ($("useDevtools").checked) await refreshTab();
-  else for (const t of await chrome.tabs.query({})) await devtools.detach(t.id);
+  else
+    for (const t of await chrome.tabs.query({})) {
+      await devtools.detach(t.id);
+      chrome.action.setBadgeText({ tabId: t.id, text: "" }).catch(() => {});
+    }
   renderDevStats();
 });
 $("devReload").onclick = async () => {
@@ -244,10 +275,14 @@ $("devReload").onclick = async () => {
 $("devClear").onclick = () => currentTab && devtools.clear(currentTab.id);
 $("usePage").addEventListener("change", saveToggles);
 $("sendAll").addEventListener("change", saveToggles);
+$("useActions").addEventListener("change", saveToggles);
 $("useShot").addEventListener("change", saveToggles);
 
 let statsTimer = null;
+const badgeTimers = new Map();
 devtools.onChange((tabId) => {
+  if (tabId !== currentTab?.id && !badgeTimers.has(tabId))
+    badgeTimers.set(tabId, setTimeout(() => (badgeTimers.delete(tabId), updateBadge(tabId)), 500));
   if (tabId !== currentTab?.id || statsTimer) return;
   statsTimer = setTimeout(() => {
     statsTimer = null;
@@ -431,14 +466,134 @@ document.addEventListener("paste", (e) => {
   }
 });
 
+// ---------- slash commands ----------
+const BUILTIN_COMMANDS = [
+  ["why", "Why is this page broken? Look at the console errors and failed network requests, find the root cause, and tell me how to fix it."],
+  ["summarize", "Summarize this page in a few short bullet points."],
+  ["curl", "Give me the most relevant network request (or the one I name) as a cURL command and as a fetch() call, with its headers and body."],
+  ["a11y", "Check this page for accessibility problems: missing labels and alt text, low contrast, heading order, keyboard access. Circle the worst ones and say how to fix each."],
+  ["explain", "Explain the selected text, or the thing I circled, in simple terms."],
+  ["selector", "Give me a stable CSS selector and a Playwright locator for the element I mean (circle it to confirm)."],
+];
+function commands() {
+  const custom = (settings.customCommands || "")
+    .split("\n")
+    .map((l) => l.match(/^\s*\/?([\w-]+)\s*:\s*(.+)$/))
+    .filter(Boolean)
+    .map((m) => [m[1].toLowerCase(), m[2].trim()]);
+  const names = new Set(custom.map(([n]) => n));
+  return [...custom, ...BUILTIN_COMMANDS.filter(([n]) => !names.has(n))];
+}
+/** "/why the cart" -> the /why prompt + " the cart". Unknown commands are left alone. */
+function expandSlash(q) {
+  const m = q.match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
+  if (!m) return q;
+  const hit = commands().find(([n]) => n === m[1].toLowerCase());
+  if (!hit) return q;
+  return m[2] ? `${hit[1]}\n\n${m[2]}` : hit[1];
+}
+let slashIndex = 0;
+let slashHits = [];
+function closeSlash() {
+  $("slashMenu").hidden = true;
+  slashHits = [];
+}
+function renderSlash() {
+  const v = input.value;
+  const m = v.match(/^\/([\w-]*)$/);
+  if (!m) return closeSlash();
+  slashHits = commands().filter(([n]) => n.startsWith(m[1].toLowerCase()));
+  if (!slashHits.length) return closeSlash();
+  slashIndex = Math.min(slashIndex, slashHits.length - 1);
+  $("slashMenu").replaceChildren(
+    ...slashHits.map(([n, p], i) => {
+      const d = document.createElement("div");
+      d.className = i === slashIndex ? "on" : "";
+      d.setAttribute("role", "option");
+      d.innerHTML = "<b></b><span></span>";
+      d.firstChild.textContent = `/${n}`;
+      d.lastChild.textContent = p;
+      d.title = p;
+      d.onmousedown = (e) => {
+        e.preventDefault();
+        pickSlash(i);
+      };
+      return d;
+    }),
+  );
+  $("slashMenu").hidden = false;
+}
+function pickSlash(i) {
+  const hit = slashHits[i];
+  if (!hit) return;
+  input.value = hit[1];
+  closeSlash();
+  autosize();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+// ---------- right-click "Ask Copilot about this" ----------
+async function takeAskAbout() {
+  const { askAbout: a } = await chrome.storage.session.get("askAbout");
+  if (!a || Date.now() - a.at > 60000) return;
+  await chrome.storage.session.remove("askAbout");
+  const where = a.pageUrl ? ` (from ${a.title ? `"${a.title}" ` : ""}<${a.pageUrl}>)` : "";
+  const textItem = (label, text) => {
+    pending.push({ id: crypto.randomUUID(), name: label, label, blocks: [{ type: "text", text }], promise: Promise.resolve() });
+  };
+  if (a.kind === "selection") {
+    textItem(`✂️ "${a.text.length > 30 ? a.text.slice(0, 29) + "…" : a.text}"`, `The user right-clicked this selected text${where} and wants to ask about it:\n"""\n${a.text.slice(0, 20000)}\n"""`);
+  } else if (a.kind === "image" && a.srcUrl) {
+    const item = { id: crypto.randomUUID(), name: "image", label: "🖼 image" };
+    item.promise = (async () => {
+      try {
+        const res = await fetch(a.srcUrl);
+        const blob = await res.blob();
+        if (!res.ok || !blob.type.startsWith("image/")) throw new Error();
+        const ext = blob.type.split("/")[1]?.replace("jpeg", "jpg").replace(/\+.*/, "") || "png";
+        item.blocks = [await fileToBlock(new File([blob], `image.${ext}`, { type: blob.type })), { type: "text", text: `The user right-clicked this image${where}: ${a.srcUrl}` }];
+      } catch {
+        item.blocks = [{ type: "text", text: `The user right-clicked an image${where}. Its URL is ${a.srcUrl} (it couldn't be downloaded to show you).` }];
+      }
+    })().finally(renderAttachments);
+    pending.push(item);
+  } else if (a.kind === "link" && a.linkUrl) {
+    textItem("🔗 link", `The user right-clicked this link${where}: ${a.linkText ? `"${a.linkText}" ` : ""}<${a.linkUrl}>`);
+  } else {
+    $("usePage").checked = true;
+    saveToggles();
+  }
+  renderAttachments();
+  input.focus();
+}
+chrome.storage.session.onChanged.addListener((c) => c.askAbout?.newValue && takeAskAbout());
+
 // ---------- chat ----------
 const input = $("input");
-input.addEventListener("input", autosize);
+input.addEventListener("input", () => {
+  autosize();
+  slashIndex = 0;
+  renderSlash();
+});
+input.addEventListener("blur", () => setTimeout(closeSlash, 100));
 function autosize() {
   input.style.height = "auto";
   input.style.height = Math.min(input.scrollHeight, 180) + "px";
 }
 input.addEventListener("keydown", (e) => {
+  if (slashHits.length && !$("slashMenu").hidden) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      slashIndex = (slashIndex + (e.key === "ArrowDown" ? 1 : -1) + slashHits.length) % slashHits.length;
+      return renderSlash();
+    }
+    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+      e.preventDefault();
+      return pickSlash(slashIndex);
+    }
+    if (e.key === "Escape") return closeSlash();
+  }
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     send();
@@ -543,8 +698,60 @@ async function buildContext(tab, used) {
   return { text: `<browser_context>\n${parts.join("\n\n")}\n</browser_context>`, blocks };
 }
 
+/** Shows an Allow / Deny card for a page action and waits for the user. */
+function askApproval(out, status, req, signal) {
+  return new Promise((resolve) => {
+    const card = document.createElement("div");
+    card.className = "approval";
+    const what = document.createElement("div");
+    what.className = "what";
+    what.textContent = `🖱 ${req.summary.charAt(0).toUpperCase()}${req.summary.slice(1)}`;
+    card.append(what);
+    if (req.label) {
+      const why = document.createElement("div");
+      why.className = "why";
+      why.textContent = req.label;
+      card.append(why);
+    }
+    if (req.risk) {
+      const risk = document.createElement("div");
+      risk.className = "risk";
+      risk.textContent = `⚠ ${req.risk} Always asked, even with "Allow all".`;
+      card.append(risk);
+    }
+    const btns = document.createElement("div");
+    btns.className = "btns";
+    const done = (d) => {
+      card.remove();
+      status.textContent = "Thinking…";
+      signal.removeEventListener("abort", onAbort);
+      resolve(d);
+    };
+    const onAbort = () => done("deny");
+    signal.addEventListener("abort", onAbort);
+    const mk = (label, cls, d) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.className = cls;
+      b.onclick = () => done(d);
+      btns.append(b);
+      return b;
+    };
+    mk("Allow", "allow", "allow");
+    if (!req.risk) mk("Allow all for this answer", "", "all");
+    mk("Deny", "deny", "deny");
+    card.append(btns);
+    status.textContent = "Waiting for your OK…";
+    out.insertBefore(card, status);
+    scrollDown(true);
+    btns.firstChild.focus();
+  });
+}
+
 async function send() {
-  const question = input.value.trim();
+  let question = input.value.trim();
+  closeSlash();
+  question = expandSlash(question);
   if (!question || busy) return;
   if (!isConfigured(settings)) {
     openSettings();
@@ -566,6 +773,7 @@ async function send() {
   await refreshTab();
   const tab = currentTab;
   const used = [];
+  if (tab?.id != null) markErrorsSeen(tab.id);
 
   const userEl = addMessage("user");
   userEl.textContent = question;
@@ -615,7 +823,25 @@ async function send() {
       settings,
       history,
       userContent,
-      ctx: { tabId: tab?.id, redact: settings.redact },
+      ctx: {
+        tabId: tab?.id,
+        redact: settings.redact,
+        actions: $("useActions").checked,
+        allowAll: false,
+        approve: (req) => askApproval(out, status, req, busy.signal),
+        report: (kind, summary) => {
+          if (text) {
+            paint();
+            textEl = null;
+            text = "";
+          }
+          const t = document.createElement("div");
+          t.className = `tool ${kind === "done" ? "done" : "denied"}`;
+          t.textContent = kind === "done" ? `✓ Did: ${summary}` : kind === "denied" ? `✕ You denied: ${summary}` : `⚠ Couldn't: ${summary}`;
+          out.insertBefore(t, status);
+          scrollDown();
+        },
+      },
       signal: busy.signal,
       callbacks: {
         onText: (d) => {
@@ -628,7 +854,7 @@ async function send() {
         },
         onUsage: (u) => (turnUsage = u),
         onToolCall: (name, inp) => {
-          if (QUIET_TOOLS.has(name)) return; // context lookups stay behind the scenes
+          if (QUIET_TOOLS.has(name) || name === "page_action") return; // lookups stay quiet; actions get their own card
           // Start a new text segment after a tool call so steps read in order.
           if (text) {
             paint();
@@ -685,4 +911,5 @@ async function send() {
   await refreshTab();
   if (!isConfigured(settings)) openSettings();
   input.focus();
+  takeAskAbout();
 })();

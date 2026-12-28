@@ -190,3 +190,21 @@ dialog small.block { margin: -8px 0 12px; }
 /* personality icon */
 .persona-icon { width: 22px; height: 22px; border-radius: 6px; flex: none; }
 .empty-icon { width: 64px; height: 64px; border-radius: 16px; margin-bottom: 8px; box-shadow: 0 6px 18px rgb(214 51 108 / .3); }
+
+/* page action approval */
+.approval { border: 1px solid #93c5fd; background: #eff6ff; border-radius: 10px; padding: 10px; margin: 6px 0; font-size: 13px; }
+.approval .what { font-weight: 600; margin-bottom: 2px; }
+.approval .why { color: var(--muted); font-size: 12px; }
+.approval .risk { color: #b45309; font-size: 12px; margin-top: 4px; }
+.approval .btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.approval button { border: 1px solid var(--border, #ddd); background: #fff; border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 12px; }
+.approval button.allow { background: #2563eb; border-color: #2563eb; color: #fff; }
+.tool.done { color: #15803d; }
+.tool.denied { color: #b91c1c; }
+
+/* slash commands */
+.slash { border: 1px solid var(--border, #ddd); background: var(--bg, #fff); border-radius: 10px; margin: 0 0 6px; max-height: 220px; overflow: auto; box-shadow: 0 6px 18px rgb(0 0 0 / .08); }
+.slash div { padding: 6px 10px; cursor: pointer; font-size: 13px; display: flex; gap: 8px; }
+.slash div b { color: var(--accent); min-width: 72px; }
+.slash div span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slash div.on, .slash div:hover { background: rgb(0 0 0 / .05); }
