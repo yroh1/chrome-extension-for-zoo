@@ -213,3 +213,25 @@ fieldset.features { border: 1px solid var(--border, #ddd); border-radius: 10px; 
 fieldset.features legend { font-weight: 600; padding: 0 4px; }
 fieldset.features legend small, fieldset.features label small { font-weight: 400; color: var(--muted); }
 fieldset.features label.row { margin: 4px 0; }
+
+/* requests list */
+#requests { width: min(560px, 94vw); }
+.rq-tools { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.rq-tools input[type=text] { flex: 1; }
+label.row.rq-secret { display: block; margin: 4px 0; }
+.rq-secret small { display: block; margin-left: 22px; color: var(--muted); }
+.rqlist { list-style: none; margin: 8px 0; padding: 0; max-height: 55vh; overflow: auto; border-top: 1px solid var(--border, #ddd); }
+.rqlist li { display: flex; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 1px solid var(--border, #eee); font-size: 12px; }
+.rqlist .st { min-width: 34px; text-align: center; border-radius: 6px; padding: 1px 4px; background: #e7f6ec; color: #15803d; font-weight: 600; }
+.rqlist .st.bad { background: #fde8ec; color: #be123c; }
+.rqlist .st.na { background: #eee; color: #666; }
+.rqlist .m { font-weight: 600; min-width: 38px; }
+.rqlist .u { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rqlist button { border: 1px solid var(--border, #ddd); background: #fff; border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.rqlist .empty-k { color: var(--muted); justify-content: center; padding: 16px; }
+
+/* audit menu */
+.audit-wrap { position: relative; }
+.audit-menu { position: absolute; bottom: 110%; left: 0; background: var(--bg, #fff); border: 1px solid var(--border, #ddd); border-radius: 10px; box-shadow: 0 6px 18px rgb(0 0 0 / .12); padding: 4px; z-index: 5; min-width: 190px; }
+.audit-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+.audit-menu button:hover { background: rgb(0 0 0 / .05); }

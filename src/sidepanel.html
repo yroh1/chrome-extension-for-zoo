@@ -39,6 +39,7 @@
     <div class="devbar" id="devBar" hidden>
       <span id="devNote">Capturing console + network for this tab.</span>
       <label class="sendall" title="Off: only a short DevTools headline is sent and the AI fetches details when your question needs them (saves tokens). On: the full console and network data goes with every message."><input type="checkbox" id="sendAll" /> Send all</label>
+      <button id="devRequests" class="link" title="List captured requests: copy any as cURL or fetch, or ask about it">📋 Requests</button>
       <button id="devReload" class="link">Reload page to capture from start</button>
       <button id="devClear" class="link">Clear</button>
     </div>
@@ -64,6 +65,13 @@
       <div class="composer">
         <button class="icon" id="attachBtn" title="Attach files">📎</button>
         <button class="icon" id="markBtn" title="Circle things on the page to point at them">✏️</button>
+        <span class="audit-wrap" id="auditWrap">
+          <button class="icon" id="auditBtn" title="Quick audit of this page">🩺</button>
+          <div class="audit-menu" id="auditMenu" hidden>
+            <button data-audit="accessibility">♿ Accessibility</button>
+            <button data-audit="performance">⚡ Page weight &amp; speed</button>
+          </div>
+        </span>
         <input type="file" id="fileInput" multiple hidden
           accept=".md,.markdown,.txt,.csv,.tsv,.json,.jsonl,.xml,.html,.htm,.log,.har,.docx,.pptx,.pdf,.png,.jpg,.jpeg,.gif,.webp,.js,.ts,.tsx,.jsx,.py,.css,.yaml,.yml,.sql" />
         <textarea id="input" rows="1" placeholder="Ask anything… (Enter to send, Shift+Enter for newline)"></textarea>
@@ -72,6 +80,17 @@
     </footer>
 
     <div class="drop" id="drop" hidden>Drop files to attach</div>
+
+    <dialog id="requests">
+      <h3>📋 Captured requests</h3>
+      <div class="rq-tools">
+        <input type="text" id="rqFilter" placeholder="Filter by URL…" autocomplete="off" />
+        <label class="row"><input type="checkbox" id="rqFailed" /> Failed only</label>
+      </div>
+      <label class="row rq-secret"><input type="checkbox" id="rqSecrets" /> Include cookies &amp; auth headers in copies <small>(needed to replay logged-in requests; don't share those copies)</small></label>
+      <ul id="rqList" class="rqlist"></ul>
+      <div class="actions"><span id="rqNote" class="hint"></span><button class="primary" id="rqClose">Done</button></div>
+    </dialog>
 
     <dialog id="knowledge">
       <h3>📚 Knowledge library</h3>
@@ -170,6 +189,8 @@
           <label class="row"><input type="checkbox" id="featContextMenu" /> Right-click "Ask Copilot about…" menu</label>
           <label class="row"><input type="checkbox" id="featSlash" /> / Slash commands</label>
           <label class="row"><input type="checkbox" id="featBadge" /> 🔴 Error count on the toolbar icon</label>
+          <label class="row"><input type="checkbox" id="featCurl" /> 📋 Copy requests as cURL / fetch</label>
+          <label class="row"><input type="checkbox" id="featAudits" /> 🩺 Quick audits (accessibility, page weight &amp; speed)</label>
         </fieldset>
         <label id="rageArrowsBox">Rage arrows
           <select id="rageArrows">
@@ -180,7 +201,7 @@
         </label>
         <label id="customCommandsBox">Your slash commands
           <textarea id="customCommands" rows="3" placeholder="/standup: Summarize what changed on this page for a standup update&#10;/perf: Which requests are slowest and why?"></textarea>
-          <small>One per line, <code>/name: prompt</code>. Type <code>/</code> in the message box to use them (built-ins: /why, /summarize, /curl, /a11y, /explain, /selector).</small>
+          <small>One per line, <code>/name: prompt</code>. Type <code>/</code> in the message box to use them (built-ins: /why, /summarize, /curl, /a11y, /speed, /explain, /selector).</small>
         </label>
         <label class="row"><input type="checkbox" id="redact" /> Redact Authorization / Cookie headers before sending</label>
         <details id="anthropicAdvanced">

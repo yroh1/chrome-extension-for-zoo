@@ -57,9 +57,12 @@ const server = http.createServer((req, res) => {
   <button type="button" id="save" onclick="document.title='Saved'; fetch('/api/fail')">Save draft</button>
   <button id="order">Place order</button>
 </form>
-<script>console.error("boot error BADGE-1")</script></body></html>`);
+<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="40" height="40">
+<input id="nolabel"> <p style="color:#c8c8c8">Faint text FAINT-TOKEN</p>
+<script>console.error("boot error BADGE-1"); fetch("/api/auth?x=1", { headers: { Authorization: "Bearer SECRET-TOK", "X-Trace": "t1" } });</script></body></html>`);
   }
   if (req.url === "/api/fail") return res.writeHead(500).end("{}");
+  if (req.url.startsWith("/api/auth")) return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (req.url.startsWith("/v1/messages")) {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -84,6 +87,15 @@ const server = http.createServer((req, res) => {
         const s = steps[lastId];
         return sse(res, s ? toolTurn(...s) : textTurn("All done."));
       }
+      if (q.includes("CURLQ")) {
+        if (!lastId) return sse(res, toolTurn("q1", "list_network", { url_contains: "/api/auth" }));
+        if (lastId === "q1") {
+          const id = (/(?:^|\n)(\S+) GET \S*\/api\/auth/.exec(String(last[0].content)) ?? [])[1] ?? "none";
+          return sse(res, toolTurn("q2", "request_as_code", { id, format: "curl" }));
+        }
+        if (lastId === "q2") return sse(res, toolTurn("q3", "run_audit", { kind: "performance" }));
+        return sse(res, textTurn("Here you go."));
+      }
       if (q.includes("CIRCLE")) return sse(res, lastId ? textTurn("Press ① now.") : toolTurn("c1", "highlight_on_page", { items: [{ text: "Save draft", label: "this one" }] }));
       return sse(res, textTurn("Plain answer."));
     });
@@ -105,6 +117,8 @@ const panel = await ctx.newPage();
 panel.on("pageerror", (e) => console.log("[panel pageerror]", e.message));
 await panel.addInitScript((siteUrl) => {
   const orig = chrome.tabs.query.bind(chrome.tabs);
+  window.__copied = [];
+  navigator.clipboard.writeText = async (t) => void window.__copied.push(t);
   chrome.tabs.query = async (q) => (q.active ? (await orig({})).filter((t) => t.url.startsWith(siteUrl.split("/page")[0])) : orig(q));
 }, siteUrl);
 await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
@@ -211,12 +225,59 @@ await site.evaluate(() => console.error("later error"));
 await until(async () => (await badge()) === "1");
 check("badge counts only errors since last question", (await badge()) === "1");
 
+// ---- 📋 Requests: copy as cURL / fetch, ask about one ----
+await panel.click("#devRequests");
+await panel.waitForSelector("#rqList li");
+const rows = await panel.evaluate(() => [...document.querySelectorAll("#rqList li")].map((li) => li.innerText));
+check("requests list shows captured requests", rows.some((r) => r.includes("/api/auth")) && rows.some((r) => r.includes("/api/fail") && r.includes("500")));
+await panel.setViewportSize({ width: 520, height: 640 });
+await panel.screenshot({ path: path.join(OUT, "requests.png") });
+await panel.fill("#rqFilter", "api/auth");
+await panel.click("#rqList li >> text=cURL");
+let copied = await panel.evaluate(() => window.__copied.at(-1));
+check("cURL copied, auth hidden by default", copied.includes("\ncurl '") && copied.includes("/api/auth?x=1") && copied.includes("<redacted>") && !copied.includes("SECRET-TOK") && /x-trace: t1/i.test(copied));
+await panel.check("#rqSecrets");
+await panel.click("#rqList li >> text=fetch");
+copied = await panel.evaluate(() => window.__copied.at(-1));
+check("fetch copied with auth when allowed", copied.startsWith("await fetch(") && copied.includes("Bearer SECRET-TOK"));
+await panel.uncheck("#rqSecrets");
+await panel.fill("#rqFilter", "");
+await panel.check("#rqFailed");
+check("failed-only filter", await panel.evaluate(() => [...document.querySelectorAll("#rqList li")].every((li) => li.innerText.includes("500") || li.innerText.includes("ERR"))));
+await panel.click("#rqList li >> text=Ask");
+check("Ask attaches the request + prefills", (await panel.textContent("#attachments")).includes("🌐") && (await panel.inputValue("#input")).startsWith("Why did this request fail"));
+await panel.click("#attachments button"); // remove chip
+await panel.fill("#input", "");
+
+// ---- AI tools: request_as_code + run_audit ----
+await ask("CURLQ make me a curl");
+await idle();
+check("request_as_code tool returns cURL (redacted)", toolResult("q2").includes("curl '") && toolResult("q2").includes("<redacted>") && !toolResult("q2").includes("SECRET-TOK"));
+check("run_audit tool returns page weight report", toolResult("q3").includes("Page weight & speed") && toolResult("q3").includes("files"));
+
+// ---- 🩺 Quick audits from the button ----
+await panel.click("#auditBtn");
+await panel.click("[data-audit=accessibility]");
+await panel.waitForFunction(() => document.getElementById("attachments").textContent.includes("🩺"), null, { timeout: 5000 });
+check("a11y audit attached + prompt prefilled", (await panel.textContent("#attachments")).includes("Accessibility ·") && (await panel.inputValue("#input")).startsWith("Explain these accessibility issues"));
+await panel.press("#input", "Enter");
+await idle();
+const sent = JSON.stringify(bodies.at(-1).messages.at(-1));
+check("a11y finds missing alt, label, contrast", sent.includes("Image without alt text") && sent.includes("Form field without a label") && sent.includes("Low text contrast") && sent.includes("FAINT-TOKEN"));
+check("a11y findings have selectors", sent.includes("selector: `#nolabel`"));
+await panel.click("#auditBtn");
+await panel.click("[data-audit=performance]");
+await panel.waitForFunction(() => document.getElementById("attachments").textContent.includes("Page weight"), null, { timeout: 5000 });
+check("speed audit attached", (await panel.textContent("#attachments")).includes("🩺 Page weight & speed ·"));
+await panel.click("#attachments button");
+await panel.fill("#input", "");
+
 // ---- Features defaults on; turning them all off removes them ----
 const defaults = await panel.evaluate(() => ({ chip: !document.getElementById("actionsChip").hidden }));
 check("features on by default (Actions chip visible)", defaults.chip && bodies[0].tools.some((t) => t.name === "page_action"));
 await panel.click("#openSettings");
 check("Features section: all checked by default", await panel.evaluate(() => ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge"].every((id) => document.getElementById(id).checked)));
-for (const id of ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge"]) await panel.uncheck(`#${id}`);
+for (const id of ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge", "featCurl", "featAudits"]) await panel.uncheck(`#${id}`);
 check("rage arrow + slash settings hide with their feature", await panel.evaluate(() => document.getElementById("rageArrowsBox").hidden && document.getElementById("customCommandsBox").hidden));
 await panel.click("#saveSettings");
 await until(() => panel.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.features?.actions === false));
@@ -230,6 +291,7 @@ await panel.press("#input", "Enter");
 await idle();
 const offBody = bodies.findLast((b) => question(b.messages).includes("/why CIRCLE"));
 check("slash not expanded when off", !!offBody);
+check("cURL + audit buttons and tools removed", await panel.evaluate(() => document.getElementById("devRequests").hidden && document.getElementById("auditWrap").hidden) && !!offBody && !offBody.tools.some((t) => t.name === "request_as_code" || t.name === "run_audit") && !JSON.stringify(offBody.system).includes("run_audit"));
 check("page_action tool + prompt line removed", !!offBody && !offBody.tools.some((t) => t.name === "page_action") && !JSON.stringify(offBody.system).includes("page_action"));
 await site.bringToFront();
 await panel.click(".msg.assistant:last-child .circle-ref");

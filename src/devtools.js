@@ -391,6 +391,19 @@ export async function requestDetail(tabId, id, { redact = true } = {}) {
   ].join("\n");
 }
 
+/** Raw captured request (for Copy as cURL / fetch), or null. */
+export async function getRequest(tabId, id) {
+  return (await getState(tabId))?.requests.get(id) ?? null;
+}
+
+/** Captured requests, newest first, for the Requests list. */
+export async function requestsList(tabId) {
+  const s = await getState(tabId);
+  if (!s) return [];
+  return s.order.map((id) => s.requests.get(id)).filter(Boolean).reverse()
+    .map((r) => ({ id: r.id, method: r.method, url: r.url, status: r.status, failed: r.failed, errorText: r.errorText, type: r.type, durationMs: r.durationMs, size: r.size, timingOnly: r.timingOnly }));
+}
+
 export async function searchRequests(tabId, query) {
   const s = await getState(tabId);
   if (!s) return "No capture for this tab.";

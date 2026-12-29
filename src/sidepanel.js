@@ -9,6 +9,8 @@ import { focusCircle, setArrowCount } from "./highlight.js";
 import * as knowledge from "./knowledge.js";
 import { PERSONALITIES, resolvePersonality } from "./personalities.js";
 import { activeTab, canInspect, pageSnapshot, screenshot, snapshotText } from "./page.js";
+import { toCurl, toFetch } from "./requestcode.js";
+import { AUDITS, runAudit } from "./audit.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", effort: "medium", redact: true, baseURL: "", personality: "default", customName: "", customPersonality: "", gatewayMode: false, authMode: "x-api-key", extraHeaders: "",
@@ -54,7 +56,7 @@ async function loadSettings() {
   applyFeatures();
 }
 
-const FEATURE_BOXES = { actions: "featActions", arrows: "featArrows", contextMenu: "featContextMenu", slash: "featSlash", badge: "featBadge" };
+const FEATURE_BOXES = { actions: "featActions", arrows: "featArrows", contextMenu: "featContextMenu", slash: "featSlash", badge: "featBadge", curl: "featCurl", audits: "featAudits" };
 /** Turns optional features on/off everywhere (⚙ Settings → Features). */
 function applyFeatures() {
   const on = (n) => featureOn(settings, n);
@@ -62,6 +64,8 @@ function applyFeatures() {
   if (!on("actions")) $("useActions").checked = false;
   setArrowCount(on("arrows") ? settings.rageArrows : 0);
   if (!on("slash")) closeSlash?.();
+  $("devRequests").hidden = !on("curl");
+  $("auditWrap").hidden = !on("audits");
   if (!on("badge")) chrome.tabs.query({}).then((ts) => ts.forEach((t) => chrome.action.setBadgeText({ tabId: t.id, text: "" }).catch(() => {})));
   // The background script adds/removes the right-click menu when settings change.
 }
@@ -321,6 +325,108 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 });
 chrome.windows.onFocusChanged.addListener((w) => w !== chrome.windows.WINDOW_ID_NONE && refreshTab());
 
+// ---------- 📋 captured requests: copy as cURL / fetch, or ask about one ----------
+async function renderRequests() {
+  const ul = $("rqList");
+  if (!currentTab || !devtools.isAttached(currentTab.id)) {
+    ul.innerHTML = `<li class="empty-k">Turn on DevTools capture (and reload the page) to see requests here.</li>`;
+    return;
+  }
+  const q = $("rqFilter").value.toLowerCase();
+  const failedOnly = $("rqFailed").checked;
+  const list = (await devtools.requestsList(currentTab.id)).filter((r) => (!q || r.url.toLowerCase().includes(q)) && (!failedOnly || r.failed || r.status >= 400));
+  if (!list.length) {
+    ul.innerHTML = `<li class="empty-k">No requests${q || failedOnly ? " match" : " captured yet"}.</li>`;
+    return;
+  }
+  ul.replaceChildren(
+    ...list.slice(0, 300).map((r) => {
+      const li = document.createElement("li");
+      const st = document.createElement("span");
+      st.className = "st" + (r.failed || r.status >= 400 ? " bad" : r.status ? "" : " na");
+      st.textContent = r.failed ? "ERR" : r.status ?? "…";
+      st.title = r.failed ? r.errorText ?? "failed" : `${r.status ?? "pending"}`;
+      const m = Object.assign(document.createElement("span"), { className: "m", textContent: r.method });
+      const u = Object.assign(document.createElement("span"), { className: "u", textContent: r.url.replace(/^https?:\/\//, ""), title: r.url });
+      li.append(st, m, u);
+      if (r.timingOnly) {
+        li.append(Object.assign(document.createElement("small"), { textContent: "timing only", title: "Light capture only has timing for this request; switch to Full capture to copy it" }));
+      } else {
+        for (const [label, fmt] of [["cURL", toCurl], ["fetch", toFetch]]) {
+          const b = Object.assign(document.createElement("button"), { textContent: label, title: `Copy as ${label}` });
+          b.onclick = async () => {
+            const full = await devtools.getRequest(currentTab.id, r.id);
+            await navigator.clipboard.writeText(fmt(full, { redact: !$("rqSecrets").checked }));
+            b.textContent = "Copied";
+            $("rqNote").textContent = `Copied ${r.method} ${r.url.slice(0, 50)} as ${label}${$("rqSecrets").checked ? " (with cookies/auth)" : ""}.`;
+            setTimeout(() => (b.textContent = label), 1200);
+          };
+          li.append(b);
+        }
+      }
+      const ask = Object.assign(document.createElement("button"), { textContent: "Ask", title: "Attach this request to your next question" });
+      ask.onclick = async () => {
+        const detail = await devtools.requestDetail(currentTab.id, r.id, { redact: settings.redact });
+        const label = `🌐 ${r.method} ${new URL(r.url).pathname.split("/").pop() || new URL(r.url).host}`;
+        pending.push({ id: crypto.randomUUID(), name: label, label, blocks: [{ type: "text", text: `The user picked this captured request (id ${r.id}) to ask about:\n${detail}` }], promise: Promise.resolve() });
+        renderAttachments();
+        $("requests").close();
+        if (!input.value.trim()) input.value = r.failed || r.status >= 400 ? "Why did this request fail, and how do I fix it?" : "Explain this request.";
+        autosize();
+        input.focus();
+      };
+      li.append(ask);
+      return li;
+    }),
+  );
+}
+$("devRequests").onclick = async () => {
+  $("rqNote").textContent = "";
+  const { rqSecrets } = await chrome.storage.local.get("rqSecrets");
+  $("rqSecrets").checked = !!rqSecrets;
+  await renderRequests();
+  $("requests").showModal();
+  $("rqFilter").focus();
+};
+$("rqFilter").oninput = renderRequests;
+$("rqFailed").onchange = renderRequests;
+$("rqSecrets").onchange = () => chrome.storage.local.set({ rqSecrets: $("rqSecrets").checked });
+$("rqClose").onclick = () => $("requests").close();
+
+// ---------- 🩺 quick audits ----------
+const AUDIT_PROMPTS = {
+  accessibility: "Explain these accessibility issues, worst first, circle them on the page, and say how to fix each.",
+  performance: "What makes this page slow or heavy? Go through the audit, worst problems first, with concrete fixes.",
+};
+$("auditBtn").onclick = (e) => {
+  e.stopPropagation();
+  $("auditMenu").hidden = !$("auditMenu").hidden;
+};
+document.addEventListener("click", () => ($("auditMenu").hidden = true));
+for (const b of document.querySelectorAll("[data-audit]")) {
+  b.onclick = async () => {
+    $("auditMenu").hidden = true;
+    await refreshTab();
+    const tab = currentTab;
+    if (!tab || !canInspect(tab.url)) return showError("Chrome doesn't allow auditing this kind of page.");
+    const kind = b.dataset.audit;
+    $("auditBtn").disabled = true;
+    try {
+      const res = await runAudit(tab.id, kind);
+      const label = `🩺 ${AUDITS[kind]} · ${res.summary}`;
+      pending.push({ id: crypto.randomUUID(), name: label, label, blocks: [{ type: "text", text: res.text }], promise: Promise.resolve() });
+      renderAttachments();
+      if (!input.value.trim()) input.value = AUDIT_PROMPTS[kind];
+      autosize();
+      input.focus();
+    } catch (err) {
+      showError(`Couldn't audit this page: ${err.message}`);
+    } finally {
+      $("auditBtn").disabled = false;
+    }
+  };
+}
+
 // ---------- linked local folder ----------
 async function renderFolder() {
   const btn = $("folderBtn");
@@ -492,8 +598,9 @@ document.addEventListener("paste", (e) => {
 const BUILTIN_COMMANDS = [
   ["why", "Why is this page broken? Look at the console errors and failed network requests, find the root cause, and tell me how to fix it."],
   ["summarize", "Summarize this page in a few short bullet points."],
-  ["curl", "Give me the most relevant network request (or the one I name) as a cURL command and as a fetch() call, with its headers and body."],
-  ["a11y", "Check this page for accessibility problems: missing labels and alt text, low contrast, heading order, keyboard access. Circle the worst ones and say how to fix each."],
+  ["curl", "Give me the most relevant network request (or the one I name) as a cURL command and as a fetch() call."],
+  ["a11y", "Run an accessibility audit of this page. Explain the worst problems first, circle them, and say how to fix each."],
+  ["speed", "Run a page weight & speed audit. What makes this page slow or heavy? Worst problems first, with concrete fixes."],
   ["explain", "Explain the selected text, or the thing I circled, in simple terms."],
   ["selector", "Give me a stable CSS selector and a Playwright locator for the element I mean (circle it to confirm)."],
 ];
