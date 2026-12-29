@@ -1,6 +1,6 @@
 import * as devtools from "./devtools.js";
 import * as folder from "./folder.js";
-import { ask, friendlyError as claudeError, QUIET_TOOLS, testConnection, TOOL_LABELS } from "./claude.js";
+import { ask, featureOn, FEATURE_DEFAULTS, friendlyError as claudeError, QUIET_TOOLS, testConnection, TOOL_LABELS } from "./claude.js";
 import { askOpenAI, ProviderError, testOpenAI } from "./openai.js";
 import { fileToBlock } from "./files.js";
 import { renderMarkdown } from "./markdown.js";
@@ -12,7 +12,7 @@ import { activeTab, canInspect, pageSnapshot, screenshot, snapshotText } from ".
 
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", effort: "medium", redact: true, baseURL: "", personality: "default", customName: "", customPersonality: "", gatewayMode: false, authMode: "x-api-key", extraHeaders: "",
-  captureMode: "full", rageArrows: 1, customCommands: "", provider: "anthropic", oaBaseURL: "http://127.0.0.1:11435/v1", oaKey: "", oaModel: "", oaContextTokens: 32000, oaVision: false };
+  captureMode: "full", rageArrows: 1, customCommands: "", features: { ...FEATURE_DEFAULTS }, provider: "anthropic", oaBaseURL: "http://127.0.0.1:11435/v1", oaKey: "", oaModel: "", oaContextTokens: 32000, oaVision: false };
 
 const friendlyError = (e) => (e instanceof ProviderError ? e.message : e?.name === "AbortError" ? "Stopped." : claudeError(e));
 const isConfigured = (s) => (s.provider === "openai" ? !!(s.oaBaseURL && s.oaModel) : !!(s.apiKey || s.baseURL));
@@ -51,7 +51,19 @@ async function loadSettings() {
   $("useDevtools").checked = t.devtools ?? false;
   $("sendAll").checked = t.sendAll ?? false;
   $("useActions").checked = t.actions ?? false;
-  setArrowCount(settings.rageArrows);
+  applyFeatures();
+}
+
+const FEATURE_BOXES = { actions: "featActions", arrows: "featArrows", contextMenu: "featContextMenu", slash: "featSlash", badge: "featBadge" };
+/** Turns optional features on/off everywhere (⚙ Settings → Features). */
+function applyFeatures() {
+  const on = (n) => featureOn(settings, n);
+  $("actionsChip").hidden = !on("actions");
+  if (!on("actions")) $("useActions").checked = false;
+  setArrowCount(on("arrows") ? settings.rageArrows : 0);
+  if (!on("slash")) closeSlash?.();
+  if (!on("badge")) chrome.tabs.query({}).then((ts) => ts.forEach((t) => chrome.action.setBadgeText({ tabId: t.id, text: "" }).catch(() => {})));
+  // The background script adds/removes the right-click menu when settings change.
 }
 function saveToggles() {
   chrome.storage.local.set({ toggles: { page: $("usePage").checked, shot: $("useShot").checked, devtools: $("useDevtools").checked, sendAll: $("sendAll").checked, actions: $("useActions").checked } });
@@ -61,6 +73,8 @@ function openSettings() {
   $("model").value = settings.model;
   $("effort").value = settings.effort;
   $("rageArrows").value = String(settings.rageArrows);
+  for (const [n, id] of Object.entries(FEATURE_BOXES)) $(id).checked = featureOn(settings, n);
+  showFeatureFields();
   $("customCommands").value = settings.customCommands;
   $("redact").checked = settings.redact;
   $("baseURL").value = settings.baseURL;
@@ -95,11 +109,13 @@ $("settings").addEventListener("close", async () => {
     customPersonality: $("customPersonality").value,
     captureMode: $("captureMode").value,
     rageArrows: Number($("rageArrows").value),
+    features: Object.fromEntries(Object.entries(FEATURE_BOXES).map(([n, id]) => [n, $(id).checked])),
     customCommands: $("customCommands").value,
     ...connectionForm(),
   };
   await chrome.storage.local.set({ settings });
-  setArrowCount(settings.rageArrows);
+  applyFeatures();
+  saveToggles();
   if (devtools.getMode() !== settings.captureMode) {
     await devtools.setMode(settings.captureMode);
     await refreshTab();
@@ -107,6 +123,11 @@ $("settings").addEventListener("close", async () => {
   applyPersona();
 });
 $("openSettings").onclick = openSettings;
+function showFeatureFields() {
+  $("rageArrowsBox").hidden = !$("featArrows").checked;
+  $("customCommandsBox").hidden = !$("featSlash").checked;
+}
+$("featArrows").onchange = $("featSlash").onchange = showFeatureFields;
 function connectionForm() {
   return {
     apiKey: $("apiKey").value.trim(),
@@ -240,6 +261,7 @@ async function renderDevStats() {
 // Toolbar badge: errors and failed requests that appeared since your last question.
 const seenErrors = new Map(); // tabId -> error count at your last message
 async function updateBadge(tabId, s) {
+  if (!featureOn(settings, "badge")) return;
   s ??= await devtools.stats(tabId).catch(() => null);
   const fresh = s && $("useDevtools").checked ? s.errors - (seenErrors.get(tabId) ?? 0) : 0;
   chrome.action.setBadgeText({ tabId, text: fresh > 0 ? (fresh > 99 ? "99+" : String(fresh)) : "" }).catch(() => {});
@@ -486,6 +508,7 @@ function commands() {
 }
 /** "/why the cart" -> the /why prompt + " the cart". Unknown commands are left alone. */
 function expandSlash(q) {
+  if (!featureOn(settings, "slash")) return q;
   const m = q.match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
   if (!m) return q;
   const hit = commands().find(([n]) => n === m[1].toLowerCase());
@@ -499,6 +522,7 @@ function closeSlash() {
   slashHits = [];
 }
 function renderSlash() {
+  if (!featureOn(settings, "slash")) return closeSlash();
   const v = input.value;
   const m = v.match(/^\/([\w-]*)$/);
   if (!m) return closeSlash();
@@ -535,6 +559,7 @@ function pickSlash(i) {
 
 // ---------- right-click "Ask Copilot about this" ----------
 async function takeAskAbout() {
+  if (!featureOn(settings, "contextMenu")) return;
   const { askAbout: a } = await chrome.storage.session.get("askAbout");
   if (!a || Date.now() - a.at > 60000) return;
   await chrome.storage.session.remove("askAbout");
@@ -826,7 +851,8 @@ async function send() {
       ctx: {
         tabId: tab?.id,
         redact: settings.redact,
-        actions: $("useActions").checked,
+        actions: $("useActions").checked && featureOn(settings, "actions"),
+        actionsFeature: featureOn(settings, "actions"),
         allowAll: false,
         approve: (req) => askApproval(out, status, req, busy.signal),
         report: (kind, summary) => {

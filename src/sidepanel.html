@@ -31,7 +31,7 @@
         <button id="folderBtn" title="Link a local folder Claude can list and read">📁 Link folder</button>
         <button id="folderUnlink" class="mini" title="Unlink folder" hidden>✕</button>
       </span>
-      <label class="chip toggle" title="Let the AI click, type and scroll on this page. You approve every action.">
+      <label class="chip toggle" id="actionsChip" title="Let the AI click, type and scroll on this page. You approve every action.">
         <input type="checkbox" id="useActions" /> 🖱 Actions
       </label>
       <button class="chip kbtn" id="knowledgeBtn" title="Doc URLs Claude can search and read">📚 Knowledge</button>
@@ -163,14 +163,22 @@
           </select>
           <small>Light records from inside the page. Full uses Chrome's debugger: all requests with real headers, cookies and browser errors like CORS, but Chrome always shows its bar while it's on.</small>
         </label>
-        <label>Rage arrows
+        <fieldset class="features">
+          <legend>Features <small>(uncheck anything you don't want; it's removed completely)</small></legend>
+          <label class="row"><input type="checkbox" id="featActions" /> 🖱 Page actions <small>(the Actions toggle; each action still needs your OK)</small></label>
+          <label class="row"><input type="checkbox" id="featArrows" /> 🏹 Rage arrows</label>
+          <label class="row"><input type="checkbox" id="featContextMenu" /> Right-click "Ask Copilot about…" menu</label>
+          <label class="row"><input type="checkbox" id="featSlash" /> / Slash commands</label>
+          <label class="row"><input type="checkbox" id="featBadge" /> 🔴 Error count on the toolbar icon</label>
+        </fieldset>
+        <label id="rageArrowsBox">Rage arrows
           <select id="rageArrows">
             <option value="0">0 (off)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
             <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="8">8 (maximum rage)</option>
           </select>
           <small>Big arrows that fly at a circle when you jump to it with ① or the buttons on the page.</small>
         </label>
-        <label>Your slash commands
+        <label id="customCommandsBox">Your slash commands
           <textarea id="customCommands" rows="3" placeholder="/standup: Summarize what changed on this page for a standup update&#10;/perf: Which requests are slowest and why?"></textarea>
           <small>One per line, <code>/name: prompt</code>. Type <code>/</code> in the message box to use them (built-ins: /why, /summarize, /curl, /a11y, /explain, /selector).</small>
         </label>

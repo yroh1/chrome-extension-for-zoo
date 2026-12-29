@@ -208,3 +208,8 @@ dialog small.block { margin: -8px 0 12px; }
 .slash div b { color: var(--accent); min-width: 72px; }
 .slash div span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slash div.on, .slash div:hover { background: rgb(0 0 0 / .05); }
+
+fieldset.features { border: 1px solid var(--border, #ddd); border-radius: 10px; padding: 6px 10px 8px; margin: 10px 0; }
+fieldset.features legend { font-weight: 600; padding: 0 4px; }
+fieldset.features legend small, fieldset.features label small { font-weight: 400; color: var(--muted); }
+fieldset.features label.row { margin: 4px 0; }

@@ -166,6 +166,14 @@ export const TOOLS = [
 
 const str = (v) => typeof v === "string";
 
+// Optional features (⚙ Settings → Features), all on by default. A feature that's
+// off is removed completely: its tool isn't offered and the prompt doesn't mention it.
+export const FEATURE_DEFAULTS = { actions: true, arrows: true, contextMenu: true, slash: true, badge: true };
+export const featureOn = (settings, name) => settings?.features?.[name] ?? FEATURE_DEFAULTS[name];
+export const toolsFor = (settings) => (featureOn(settings, "actions") ? TOOLS : TOOLS.filter((t) => t.name !== "page_action"));
+export const systemFor = (settings) =>
+  (featureOn(settings, "actions") ? SYSTEM : SYSTEM.split("\n").filter((l) => !l.startsWith("- page_action")).join("\n")) + resolvePersonality(settings).systemAddition;
+
 export async function runTool(name, input, ctx) {
   const opts = { redact: ctx.redact };
   switch (name) {
@@ -202,6 +210,7 @@ export async function runTool(name, input, ctx) {
       return highlight(ctx.tabId, items);
     }
     case "page_action":
+      if (ctx.actionsFeature === false) throw new Error("Page actions are disabled in Settings.");
       return runAction(
         {
           action: input.action,
@@ -265,7 +274,8 @@ export async function ask({ settings, history, userContent, ctx, signal, callbac
   const client = makeClient(settings);
 
   history.push({ role: "user", content: userContent });
-  const system = SYSTEM + resolvePersonality(settings).systemAddition;
+  const system = systemFor(settings);
+  const tools = toolsFor(settings);
 
   const usage = { input: 0, cached: 0, output: 0 };
   for (let step = 0; step < 25; step++) {
@@ -282,11 +292,11 @@ export async function ask({ settings, history, userContent, ctx, signal, callbac
     // cache_control or eager tool streaming), which internal proxies and
     // gateways in air-gapped networks are most likely to support.
     const stream = settings.gatewayMode
-      ? client.messages.stream({ ...base, tools: TOOLS }, { signal })
+      ? client.messages.stream({ ...base, tools }, { signal })
       : client.beta.messages.stream(
           {
             ...base,
-            tools: TOOLS.map((t) => ({ ...t, eager_input_streaming: true })),
+            tools: tools.map((t) => ({ ...t, eager_input_streaming: true })),
             cache_control: { type: "ephemeral" },
             // Server-side refusal fallbacks exist only for these models.
             ...(FALLBACK_MODELS.test(settings.model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),

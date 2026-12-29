@@ -19,8 +19,11 @@ chrome.runtime.onInstalled.addListener(applyIcon);
 
 // Right-click "Ask Copilot about this": opens the panel with the selection, image
 // or link attached. The panel picks it up from session storage.
-function createMenus() {
+async function createMenus() {
+  const { settings } = await chrome.storage.local.get("settings");
+  const on = settings?.features?.contextMenu ?? true; // ⚙ Settings → Features
   chrome.contextMenus.removeAll(() => {
+    if (!on) return;
     chrome.contextMenus.create({ id: "ask-selection", title: "Ask Copilot about \u201c%s\u201d", contexts: ["selection"] });
     chrome.contextMenus.create({ id: "ask-image", title: "Ask Copilot about this image", contexts: ["image"] });
     chrome.contextMenus.create({ id: "ask-link", title: "Ask Copilot about this link", contexts: ["link"] });
@@ -46,4 +49,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       at: Date.now(),
     },
   });
+});
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area === "local" && c.settings && c.settings.newValue?.features?.contextMenu !== c.settings.oldValue?.features?.contextMenu) createMenus();
 });

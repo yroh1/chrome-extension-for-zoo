@@ -211,5 +211,38 @@ await site.evaluate(() => console.error("later error"));
 await until(async () => (await badge()) === "1");
 check("badge counts only errors since last question", (await badge()) === "1");
 
+// ---- Features defaults on; turning them all off removes them ----
+const defaults = await panel.evaluate(() => ({ chip: !document.getElementById("actionsChip").hidden }));
+check("features on by default (Actions chip visible)", defaults.chip && bodies[0].tools.some((t) => t.name === "page_action"));
+await panel.click("#openSettings");
+check("Features section: all checked by default", await panel.evaluate(() => ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge"].every((id) => document.getElementById(id).checked)));
+for (const id of ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge"]) await panel.uncheck(`#${id}`);
+check("rage arrow + slash settings hide with their feature", await panel.evaluate(() => document.getElementById("rageArrowsBox").hidden && document.getElementById("customCommandsBox").hidden));
+await panel.click("#saveSettings");
+await until(() => panel.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.features?.actions === false));
+check("Actions chip hidden + toggle off", await panel.evaluate(() => document.getElementById("actionsChip").hidden && !document.getElementById("useActions").checked));
+
+await panel.fill("#input", "");
+await panel.type("#input", "/");
+check("slash menu off", await panel.evaluate(() => document.getElementById("slashMenu").hidden));
+await panel.fill("#input", "/why CIRCLE");
+await panel.press("#input", "Enter");
+await idle();
+const offBody = bodies.findLast((b) => question(b.messages).includes("/why CIRCLE"));
+check("slash not expanded when off", !!offBody);
+check("page_action tool + prompt line removed", !!offBody && !offBody.tools.some((t) => t.name === "page_action") && !JSON.stringify(offBody.system).includes("page_action"));
+await site.bringToFront();
+await panel.click(".msg.assistant:last-child .circle-ref");
+await site.waitForTimeout(700);
+check("rage arrows off", (await site.evaluate(() => document.getElementById("__bc_highlight_root")?.shadowRoot.querySelectorAll(".arrow").length ?? 0)) === 0);
+
+await site.evaluate(() => console.error("error while badge is off"));
+await site.waitForTimeout(1500);
+check("badge off", (await badge()) === "");
+
+await panel.evaluate((u) => chrome.storage.session.set({ askAbout: { kind: "selection", text: "IGNORED-TOKEN", pageUrl: u, at: Date.now() } }), siteUrl);
+await panel.waitForTimeout(800);
+check("right-click intake off", !(await panel.textContent("#attachments")).includes("✂️"));
+
 await ctx.close();
 server.close();

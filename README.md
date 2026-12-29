@@ -26,6 +26,7 @@ A Chrome extension: a side panel where you ask Claude about **the page you're on
 | **Right-click → Ask Copilot** | Right-click selected text, an image, a link or the page and choose **Ask Copilot about…**: the panel opens with it attached. |
 | **Slash commands** | Type `/` in the message box: `/why` (why is this broken), `/summarize`, `/curl` (request as cURL + fetch), `/a11y` (accessibility check), `/explain`, `/selector`. Add your own in ⚙ Settings, one per line: `/name: prompt`. |
 | **Error badge** | With DevTools on, the toolbar icon shows a red count of new console errors and failed requests since your last question. |
+| **Turning features off** | ⚙ Settings → **Features**: page actions, rage arrows, the right-click menu, slash commands and the error badge each have a checkbox (all on by default). Unchecking one removes it completely: for example, with page actions off, the Actions toggle disappears and the AI isn't even given the ability to act. |
 | **Token usage** | Under each answer: tokens in (and how many came from cache) and out, across all of that answer's steps. Above the message box: the total for the current chat. |
 | **✏️ Circle** | Draw on the page to point at things. Circle an area or click a single element; marks are numbered. Press **Done** (or Enter) and your next message carries a screenshot with the marks plus each marked element's text, selector, styles and HTML, so "why is this button grey?" is unambiguous. Esc cancels, Ctrl+Z undoes. |
 

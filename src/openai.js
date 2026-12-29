@@ -2,9 +2,8 @@
 // Mistral, …) served by Ollama, LM Studio, vLLM, llama.cpp, or a gateway.
 // The conversation is stored in one format for both providers; this file converts
 // it to Chat Completions messages on each request, so you can switch mid-chat.
-import { parseHeaders, runTool, SYSTEM, TOOLS } from "./claude.js";
+import { parseHeaders, runTool, systemFor, toolsFor } from "./claude.js";
 import { pdfToText } from "./pdftext.js";
-import { resolvePersonality } from "./personalities.js";
 
 export class ProviderError extends Error {
   constructor(message, status) {
@@ -13,7 +12,7 @@ export class ProviderError extends Error {
   }
 }
 
-const OPENAI_TOOLS = TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+const openaiTools = (settings) => toolsFor(settings).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
 
 function endpoint(settings) {
   return settings.oaBaseURL.replace(/\/+$/, "") + "/chat/completions";
@@ -159,7 +158,7 @@ async function streamCompletion(settings, messages, signal, callbacks) {
     fetch(endpoint(settings), {
       method: "POST",
       headers: headers(settings),
-      body: JSON.stringify({ model: settings.oaModel, messages, tools: OPENAI_TOOLS, stream: true, ...(withUsage ? { stream_options: { include_usage: true } } : {}) }),
+      body: JSON.stringify({ model: settings.oaModel, messages, tools: openaiTools(settings), stream: true, ...(withUsage ? { stream_options: { include_usage: true } } : {}) }),
       signal,
     });
   let res;
@@ -255,7 +254,7 @@ async function httpError(res, settings) {
 
 export async function askOpenAI({ settings, history, userContent, ctx, signal, callbacks }) {
   history.push({ role: "user", content: userContent });
-  const system = SYSTEM + resolvePersonality(settings).systemAddition;
+  const system = systemFor(settings);
 
   const totals = { input: 0, cached: 0, output: 0 };
   for (let step = 0; step < 25; step++) {
