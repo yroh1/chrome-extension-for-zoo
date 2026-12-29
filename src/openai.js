@@ -289,11 +289,17 @@ export async function askOpenAI({ settings, history, userContent, ctx, signal, c
     }
     const results = await Promise.all(
       parsed.map(async (p) => {
-        callbacks.onToolCall(p.name, p.input ?? {});
-        if (!p.input || typeof p.input !== "object") return { type: "tool_result", tool_use_id: p.id, is_error: true, content: "INVALID_JSON: tool arguments were not valid JSON; try again." };
+        const done = callbacks.onToolCall(p.name, p.input ?? {});
+        if (!p.input || typeof p.input !== "object") {
+          done?.(false);
+          return { type: "tool_result", tool_use_id: p.id, is_error: true, content: "INVALID_JSON: tool arguments were not valid JSON; try again." };
+        }
         try {
-          return { type: "tool_result", tool_use_id: p.id, content: await runTool(p.name, p.input, ctx) };
+          const content = await runTool(p.name, p.input, ctx);
+          done?.(true);
+          return { type: "tool_result", tool_use_id: p.id, content };
         } catch (e) {
+          done?.(false);
           return { type: "tool_result", tool_use_id: p.id, is_error: true, content: String(e?.message ?? e) };
         }
       }),

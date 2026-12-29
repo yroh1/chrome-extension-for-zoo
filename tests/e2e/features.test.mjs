@@ -96,6 +96,11 @@ const server = http.createServer((req, res) => {
         if (lastId === "q2") return sse(res, toolTurn("q3", "run_audit", { kind: "performance" }));
         return sse(res, textTurn("Here you go."));
       }
+      if (q.includes("SLOWQ")) {
+        // Slow model: the panel's "Thinking…" timer should tick meanwhile.
+        if (!lastId) return setTimeout(() => sse(res, toolTurn("s1", "highlight_on_page", { items: [{ text: "Orders" }] })), 300);
+        return setTimeout(() => sse(res, textTurn("Slow answer ①.")), 2200);
+      }
       if (q.includes("CIRCLE")) return sse(res, lastId ? textTurn("Press ① now.") : toolTurn("c1", "highlight_on_page", { items: [{ text: "Save draft", label: "this one" }] }));
       return sse(res, textTurn("Plain answer."));
     });
@@ -182,6 +187,22 @@ const lines = await panel.evaluate(() => [...document.querySelectorAll(".tool")]
 check("chat shows done + denied lines", lines.some((l) => l.startsWith("✓ Did: type")) && lines.some((l) => l.startsWith("✕ You denied: click")));
 check("actions ran in order", lines.findIndex((l) => l.includes("type")) < lines.findIndex((l) => l.includes("choose")) && lines.findIndex((l) => l.includes("choose")) < lines.findIndex((l) => l.includes("Save draft")));
 await panel.screenshot({ path: path.join(OUT, "actions.png") });
+
+// ---- Timers ----
+await ask("SLOWQ take your time");
+await panel.waitForFunction(() => /^Thinking… \d\.\ds$/.test(document.querySelector(".msg.assistant:last-child .status")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
+const live1 = await panel.textContent(".msg.assistant:last-child .status").catch(() => "");
+await panel.waitForTimeout(1100);
+const live2 = await panel.textContent(".msg.assistant:last-child .status").catch(() => "");
+await panel.screenshot({ path: path.join(OUT, "timer-live.png") });
+check("thinking timer ticks", /^Thinking… \d\.\ds$/.test(live1) && parseFloat(live2.split(" ").pop()) > parseFloat(live1.split(" ").pop()));
+await idle();
+const stepLine = await panel.evaluate(() => [...document.querySelectorAll(".msg.assistant:last-child .tool")].map((t) => t.textContent).at(-1));
+check("circling step shows its duration", /^Circling 1 thing on the page · (under 0\.1s|\d+\.\ds)$/.test(stepLine ?? ""));
+const total = await panel.textContent(".msg.assistant:last-child .usage");
+check("answer shows total time", /^⏱ \d+\.\ds · ↑/.test(total) && parseFloat(total.slice(2)) >= 2.4);
+console.log("timers:", live1, "→", live2, "|", stepLine, "|", total);
+await panel.screenshot({ path: path.join(OUT, "timer-done.png") });
 
 // ---- Rage arrows ----
 await ask("CIRCLE where is save");

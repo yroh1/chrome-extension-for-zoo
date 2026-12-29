@@ -830,6 +830,37 @@ async function buildContext(tab, used) {
   return { text: `<browser_context>\n${parts.join("\n\n")}\n</browser_context>`, blocks };
 }
 
+// ---------- timers: "Thinking… 3.2s", "Circling 2 things… 1.1s", total per answer ----------
+function fmtDur(ms) {
+  const s = ms / 1000;
+  if (s < 0.1) return "under 0.1s";
+  if (s < 10) return `${s.toFixed(1)}s`;
+  if (s < 60) return `${Math.round(s)}s`;
+  return `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, "0")}s`;
+}
+/** Sets a status/step line's text and (re)starts its live timer. */
+function setTimed(el, label) {
+  el.dataset.label = label;
+  el.dataset.since = String(performance.now());
+  el.textContent = label;
+}
+/** Stops a step's timer and leaves its final duration on the line. */
+function stopTimed(el, ok = true) {
+  if (!el.dataset.since) return;
+  const ms = performance.now() - Number(el.dataset.since);
+  delete el.dataset.since;
+  el.textContent = `${el.dataset.label} · ${fmtDur(ms)}`;
+  el.title = `Took ${(ms / 1000).toFixed(2)} s`;
+  if (!ok) el.classList.add("failed");
+}
+setInterval(() => {
+  const now = performance.now();
+  for (const el of document.querySelectorAll("[data-since]")) {
+    const ms = now - Number(el.dataset.since);
+    if (ms >= 500) el.textContent = `${el.dataset.label} ${fmtDur(ms)}`;
+  }
+}, 100);
+
 /** Shows an Allow / Deny card for a page action and waits for the user. */
 function askApproval(out, status, req, signal) {
   return new Promise((resolve) => {
@@ -855,7 +886,7 @@ function askApproval(out, status, req, signal) {
     btns.className = "btns";
     const done = (d) => {
       card.remove();
-      status.textContent = "Thinking…";
+      setTimed(status, "Thinking…");
       signal.removeEventListener("abort", onAbort);
       resolve(d);
     };
@@ -873,7 +904,7 @@ function askApproval(out, status, req, signal) {
     if (!req.risk) mk("Allow all for this answer", "", "all");
     mk("Deny", "deny", "deny");
     card.append(btns);
-    status.textContent = "Waiting for your OK…";
+    setTimed(status, "Waiting for your OK…");
     out.insertBefore(card, status);
     scrollDown(true);
     btns.firstChild.focus();
@@ -916,7 +947,8 @@ async function send() {
   if (tab?.id) out.dataset.tabId = tab.id;
   const status = document.createElement("div");
   status.className = "status";
-  status.textContent = "Reading the page…";
+  setTimed(status, "Reading the page…");
+  const started = performance.now();
   out.append(status);
   scrollDown(true);
 
@@ -982,7 +1014,9 @@ async function send() {
           if (!raf) raf = requestAnimationFrame(paint);
         },
         onStatus: (s) => {
-          status.textContent = s;
+          // Each new step restarts the timer; it stops while the answer streams in.
+          if (s) setTimed(status, s);
+          else delete status.dataset.since;
           status.hidden = !s;
         },
         onUsage: (u) => (turnUsage = u),
@@ -996,9 +1030,13 @@ async function send() {
           }
           const t = document.createElement("div");
           t.className = "tool";
-          t.textContent = TOOL_LABELS[name]?.(inp) ?? name;
+          setTimed(t, `${TOOL_LABELS[name]?.(inp) ?? name}…`);
           out.insertBefore(t, status);
           scrollDown();
+          return (ok) => {
+            t.dataset.label = t.dataset.label.replace(/…$/, "");
+            stopTimed(t, ok);
+          };
         },
       },
     });
@@ -1013,12 +1051,17 @@ async function send() {
     if (raf) cancelAnimationFrame(raf);
     if (text) paint();
     status.remove();
+    // Steps still running (e.g. the answer was stopped) end their timers here.
+    for (const el of out.querySelectorAll("[data-since]")) stopTimed(el);
+    const took = performance.now() - started;
+    const u = document.createElement("div");
+    u.className = "usage";
+    u.textContent = `⏱ ${fmtDur(took)}`;
+    u.title = `This answer took ${(took / 1000).toFixed(1)} s in total`;
+    out.append(u);
     if (turnUsage) {
-      const u = document.createElement("div");
-      u.className = "usage";
-      u.textContent = `↑ ${fmtTokens(turnUsage.input)} in${turnUsage.cached ? ` (${fmtTokens(turnUsage.cached)} cached)` : ""} · ↓ ${fmtTokens(turnUsage.output)} out`;
-      u.title = `${turnUsage.input.toLocaleString()} input tokens, ${turnUsage.cached.toLocaleString()} read from cache, ${turnUsage.output.toLocaleString()} output tokens (all steps of this answer)`;
-      out.append(u);
+      u.textContent += ` · ↑ ${fmtTokens(turnUsage.input)} in${turnUsage.cached ? ` (${fmtTokens(turnUsage.cached)} cached)` : ""} · ↓ ${fmtTokens(turnUsage.output)} out`;
+      u.title += ` · ${turnUsage.input.toLocaleString()} input tokens, ${turnUsage.cached.toLocaleString()} read from cache, ${turnUsage.output.toLocaleString()} output tokens (all steps of this answer)`;
       session.input += turnUsage.input;
       session.cached += turnUsage.cached;
       session.output += turnUsage.output;

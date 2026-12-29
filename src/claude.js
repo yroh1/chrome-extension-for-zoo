@@ -312,7 +312,7 @@ export const TOOL_LABELS = {
 /**
  * Sends one user turn and runs the tool loop until Claude answers.
  * history: the conversation so far (mutated: appended to, never edited).
- * callbacks: { onText(delta), onStatus(text), onToolCall(name, input) }
+ * callbacks: { onText(delta), onStatus(text), onToolCall(name, input) -> optional done(ok) called when the tool finishes }
  */
 export async function ask({ settings, history, userContent, ctx, signal, callbacks }) {
   const client = makeClient(settings);
@@ -375,12 +375,17 @@ export async function ask({ settings, history, userContent, ctx, signal, callbac
     const results = await Promise.all(
       calls.map(async (call) => {
         const input = call.input && typeof call.input === "object" ? call.input : null;
-        callbacks.onToolCall(call.name, input ?? {});
-        if (!input) return { type: "tool_result", tool_use_id: call.id, is_error: true, content: "INVALID_JSON: tool input was not a JSON object; try again." };
+        const done = callbacks.onToolCall(call.name, input ?? {});
+        if (!input) {
+          done?.(false);
+          return { type: "tool_result", tool_use_id: call.id, is_error: true, content: "INVALID_JSON: tool input was not a JSON object; try again." };
+        }
         try {
           const out = await runTool(call.name, input, ctx);
+          done?.(true);
           return { type: "tool_result", tool_use_id: call.id, content: out };
         } catch (e) {
+          done?.(false);
           return { type: "tool_result", tool_use_id: call.id, is_error: true, content: String(e?.message ?? e) };
         }
       }),
