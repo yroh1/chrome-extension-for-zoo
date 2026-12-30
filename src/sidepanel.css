@@ -195,6 +195,7 @@ dialog small.block { margin: -8px 0 12px; }
 .approval { border: 1px solid #93c5fd; background: #eff6ff; border-radius: 10px; padding: 10px; margin: 6px 0; font-size: 13px; }
 .approval .what { font-weight: 600; margin-bottom: 2px; }
 .approval .why { color: var(--muted); font-size: 12px; }
+.approval pre.code { margin: 6px 0 2px; padding: 6px 8px; max-height: 180px; overflow: auto; background: #fff; border: 1px solid #dbeafe; border-radius: 6px; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
 .approval .risk { color: #b45309; font-size: 12px; margin-top: 4px; }
 .approval .btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .approval button { border: 1px solid var(--border, #ddd); background: #fff; border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 12px; }

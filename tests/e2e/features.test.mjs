@@ -298,7 +298,7 @@ const defaults = await panel.evaluate(() => ({ chip: !document.getElementById("a
 check("features on by default (Actions chip visible)", defaults.chip && bodies[0].tools.some((t) => t.name === "page_action"));
 await panel.click("#openSettings");
 check("Features section: all checked by default", await panel.evaluate(() => ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge"].every((id) => document.getElementById(id).checked)));
-for (const id of ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge", "featCurl", "featAudits"]) await panel.uncheck(`#${id}`);
+for (const id of ["featActions", "featArrows", "featContextMenu", "featSlash", "featBadge", "featCurl", "featAudits", "featConsole"]) await panel.uncheck(`#${id}`);
 check("rage arrow + slash settings hide with their feature", await panel.evaluate(() => document.getElementById("rageArrowsBox").hidden && document.getElementById("customCommandsBox").hidden));
 await panel.click("#saveSettings");
 await until(() => panel.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.features?.actions === false));

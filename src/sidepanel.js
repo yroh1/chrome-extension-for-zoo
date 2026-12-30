@@ -56,12 +56,13 @@ async function loadSettings() {
   applyFeatures();
 }
 
-const FEATURE_BOXES = { actions: "featActions", arrows: "featArrows", contextMenu: "featContextMenu", slash: "featSlash", badge: "featBadge", curl: "featCurl", audits: "featAudits" };
+const FEATURE_BOXES = { actions: "featActions", arrows: "featArrows", contextMenu: "featContextMenu", slash: "featSlash", badge: "featBadge", curl: "featCurl", audits: "featAudits", console: "featConsole" };
 /** Turns optional features on/off everywhere (⚙ Settings → Features). */
 function applyFeatures() {
   const on = (n) => featureOn(settings, n);
-  $("actionsChip").hidden = !on("actions");
-  if (!on("actions")) $("useActions").checked = false;
+  // The 🖱 Actions toggle covers page actions and console/requests.
+  $("actionsChip").hidden = !on("actions") && !on("console");
+  if (!on("actions") && !on("console")) $("useActions").checked = false;
   setArrowCount(on("arrows") ? settings.rageArrows : 0);
   if (!on("slash")) closeSlash?.();
   $("devRequests").hidden = !on("curl");
@@ -868,8 +869,14 @@ function askApproval(out, status, req, signal) {
     card.className = "approval";
     const what = document.createElement("div");
     what.className = "what";
-    what.textContent = `🖱 ${req.summary.charAt(0).toUpperCase()}${req.summary.slice(1)}`;
+    what.textContent = `${req.icon ?? "🖱"} ${req.summary.charAt(0).toUpperCase()}${req.summary.slice(1)}`;
     card.append(what);
+    if (req.code) {
+      const pre = document.createElement("pre");
+      pre.className = "code";
+      pre.textContent = req.code;
+      card.append(pre);
+    }
     if (req.label) {
       const why = document.createElement("div");
       why.className = "why";
@@ -990,8 +997,9 @@ async function send() {
       ctx: {
         tabId: tab?.id,
         redact: settings.redact,
-        actions: $("useActions").checked && featureOn(settings, "actions"),
+        actions: $("useActions").checked && (featureOn(settings, "actions") || featureOn(settings, "console")),
         actionsFeature: featureOn(settings, "actions"),
+        consoleFeature: featureOn(settings, "console"),
         allowAll: false,
         approve: (req) => askApproval(out, status, req, busy.signal),
         report: (kind, summary) => {

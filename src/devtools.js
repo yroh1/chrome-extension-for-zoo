@@ -391,6 +391,11 @@ export async function requestDetail(tabId, id, { redact = true } = {}) {
   ].join("\n");
 }
 
+/** Raw console entries (oldest first). */
+export async function consoleEntries(tabId) {
+  return (await getState(tabId))?.console ?? [];
+}
+
 /** Raw captured request (for Copy as cURL / fetch), or null. */
 export async function getRequest(tabId, id) {
   return (await getState(tabId))?.requests.get(id) ?? null;
