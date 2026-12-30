@@ -195,6 +195,8 @@ const live1 = await panel.textContent(".msg.assistant:last-child .status").catch
 await panel.waitForTimeout(1100);
 const live2 = await panel.textContent(".msg.assistant:last-child .status").catch(() => "");
 await panel.screenshot({ path: path.join(OUT, "timer-live.png") });
+const chatLive = await panel.textContent("#sessionUsage");
+check("chat total ticks during an answer", /^This chat: ⏱ /.test(chatLive));
 check("thinking timer ticks", /^Thinking… \d\.\ds$/.test(live1) && parseFloat(live2.split(" ").pop()) > parseFloat(live1.split(" ").pop()));
 await idle();
 const stepLine = await panel.evaluate(() => [...document.querySelectorAll(".msg.assistant:last-child .tool")].map((t) => t.textContent).at(-1));
@@ -202,6 +204,13 @@ check("circling step shows its duration", /^Circling 1 thing on the page · (und
 const total = await panel.textContent(".msg.assistant:last-child .usage");
 check("answer shows total time", /^⏱ \d+\.\ds · ↑/.test(total) && parseFloat(total.slice(2)) >= 2.4);
 console.log("timers:", live1, "→", live2, "|", stepLine, "|", total);
+// One clock for the whole chat: the sum of every answer's time, shown with the tokens.
+const answerTimes = await panel.evaluate(() => [...document.querySelectorAll(".usage")].map((u) => parseFloat(u.textContent.slice(2)) || 0));
+const chatLine = await panel.textContent("#sessionUsage");
+const chatSecs = parseFloat(chatLine.match(/⏱ ([\d.]+)s/)?.[1] ?? "0");
+const sum = answerTimes.reduce((a, b) => a + b, 0);
+check("chat total time = sum of all answers", /^This chat: ⏱ [\d.]+s · [\d.]+k? tokens$/.test(chatLine) && Math.abs(chatSecs - sum) <= 0.2 * answerTimes.length + 0.2);
+console.log("chat total:", chatLine, "answers:", answerTimes);
 await panel.screenshot({ path: path.join(OUT, "timer-done.png") });
 
 // ---- Rage arrows ----

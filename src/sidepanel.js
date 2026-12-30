@@ -32,15 +32,17 @@ let history = []; // Claude message history (append-only)
 let pending = []; // attachments for the next message: { id, name, block?, error?, promise }
 let busy = null; // AbortController while a request runs
 let currentTab = null;
-let session = { input: 0, cached: 0, output: 0 }; // token totals for this chat
+let session = { input: 0, cached: 0, output: 0, ms: 0 }; // token + time totals for this chat
+let answerStarted = 0; // performance.now() of the answer in progress (0 = none)
 
 const fmtTokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 function renderSessionUsage() {
   const el = $("sessionUsage");
   const total = session.input + session.output;
-  el.hidden = total === 0;
-  el.textContent = `This chat: ${fmtTokens(total)} tokens`;
-  el.title = `${session.input.toLocaleString()} input (${session.cached.toLocaleString()} from cache) · ${session.output.toLocaleString()} output`;
+  const ms = session.ms + (answerStarted ? performance.now() - answerStarted : 0);
+  el.hidden = total === 0 && ms === 0;
+  el.textContent = `This chat: ⏱ ${fmtDur(ms)}${total ? ` · ${fmtTokens(total)} tokens` : ""}`;
+  el.title = `Total time of all answers in this chat (thinking, steps and writing)${total ? ` · ${session.input.toLocaleString()} input (${session.cached.toLocaleString()} from cache) · ${session.output.toLocaleString()} output tokens` : ""}`;
 }
 
 // ---------- settings ----------
@@ -742,7 +744,8 @@ for (const b of document.querySelectorAll(".suggestions button")) {
 $("newChat").onclick = () => {
   if (busy) busy.abort();
   history = [];
-  session = { input: 0, cached: 0, output: 0 };
+  session = { input: 0, cached: 0, output: 0, ms: 0 };
+  answerStarted = 0;
   renderSessionUsage();
   $("messages").replaceChildren($("empty"));
   $("empty").hidden = false;
@@ -860,6 +863,7 @@ setInterval(() => {
     const ms = now - Number(el.dataset.since);
     if (ms >= 500) el.textContent = `${el.dataset.label} ${fmtDur(ms)}`;
   }
+  if (answerStarted) renderSessionUsage(); // the chat total ticks while an answer runs
 }, 100);
 
 /** Shows an Allow / Deny card for a page action and waits for the user. */
@@ -956,6 +960,7 @@ async function send() {
   status.className = "status";
   setTimed(status, "Reading the page…");
   const started = performance.now();
+  answerStarted = started;
   out.append(status);
   scrollDown(true);
 
@@ -1062,6 +1067,9 @@ async function send() {
     // Steps still running (e.g. the answer was stopped) end their timers here.
     for (const el of out.querySelectorAll("[data-since]")) stopTimed(el);
     const took = performance.now() - started;
+    session.ms += took;
+    answerStarted = 0;
+    renderSessionUsage();
     const u = document.createElement("div");
     u.className = "usage";
     u.textContent = `⏱ ${fmtDur(took)}`;
