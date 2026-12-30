@@ -665,7 +665,7 @@ function pickSlash(i) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-// ---------- right-click "Ask Copilot about this" ----------
+// ---------- right-click "Ask Copilot/Chanel/… about this" ----------
 async function takeAskAbout() {
   if (!featureOn(settings, "contextMenu")) return;
   const { askAbout: a } = await chrome.storage.session.get("askAbout");

@@ -241,6 +241,26 @@ await idle();
 check("selection sent to the AI", JSON.stringify(bodies.at(-1).messages.at(-1)).includes("RIGHTCLICK-TOKEN") || JSON.stringify(bodies.at(-1).messages).includes("RIGHTCLICK-TOKEN"));
 check("menus registered (permission granted)", await sw.evaluate(() => typeof chrome.contextMenus?.create === "function"));
 
+// Menu titles follow the personality: "Ask Chanel about…"
+await sw.evaluate(() => {
+  self.__menus = [];
+  const orig = chrome.contextMenus.create.bind(chrome.contextMenus);
+  chrome.contextMenus.create = (opts, cb) => (self.__menus.push(opts.title), orig(opts, cb));
+});
+const setPersona = (personality, customName = "") =>
+  panel.evaluate(async ([p, n]) => {
+    const { settings } = await chrome.storage.local.get("settings");
+    await chrome.storage.local.set({ settings: { ...settings, personality: p, customName: n } });
+  }, [personality, customName]);
+const menusNow = async (want) => (await until(() => sw.evaluate((w) => self.__menus.slice(-4).every((t) => t.includes(w)) && self.__menus.length >= 4, want)), sw.evaluate(() => self.__menus.slice(-4)));
+await setPersona("chanel");
+const chanelMenus = await menusNow("Chanel");
+check("Chanel: right-click says Ask Chanel", chanelMenus.join("|") === "Ask Chanel about \u201c%s\u201d|Ask Chanel about this image|Ask Chanel about this link|Ask Chanel about this page");
+await setPersona("custom", "Regina");
+check("Custom: uses its name", (await menusNow("Regina")).every((t) => t.startsWith("Ask Regina about")));
+await setPersona("default");
+check("Default: back to Ask Copilot", (await menusNow("Copilot")).every((t) => t.startsWith("Ask Copilot about")));
+
 // ---- New error after asking -> badge counts only the new one ----
 await site.evaluate(() => console.error("later error"));
 await until(async () => (await badge()) === "1");
